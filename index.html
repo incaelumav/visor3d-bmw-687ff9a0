@@ -51,6 +51,7 @@ button:disabled { opacity: 0.6; }
 .zona { position: absolute; left: 0; top: 0; width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; }
 .zona::after { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid var(--acento); background: rgba(20, 23, 26, 0.5); }
 #volver { position: fixed; top: 100px; left: 16px; }
+#diag { position: fixed; right: 8px; top: 98px; font: 12px monospace; color: #9fe870; background: rgba(0,0,0,0.55); padding: 2px 6px; border-radius: 4px; pointer-events: none; z-index: 9; }
 #escenarios { position: fixed; top: 50px; left: 0; right: 0; display: flex; gap: 6px; padding: 0 16px; overflow-x: auto; justify-content: safe center; scrollbar-width: none; pointer-events: none; }
 #escenarios::-webkit-scrollbar { display: none; }
 #escenarios button { pointer-events: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; white-space: nowrap; border-radius: 999px; flex: none; }
@@ -128,12 +129,27 @@ const estado = document.getElementById("estado");
 const carga = document.getElementById("carga");
 const botonVolver = document.getElementById("volver");
 
+// ---------- Rendimiento ----------
+// En móvil se pinta con menos píxeles, cada punto se recorta un poco antes y la versión densa reparte sus puntos
+// según lo que se mira (más donde se acerca la cámara). Si aun así va lento, se bajan los píxeles por escalones.
+// Además solo se pinta cuando algo cambia, para no calentar el teléfono con la imagen quieta.
+const parametros = new URLSearchParams(location.search);
+const MOVIL = parametros.has("movil") || window.matchMedia("(pointer: coarse)").matches;
+const TOPE_PX = Math.min(window.devicePixelRatio || 1, MOVIL ? 1.5 : 2);
+const ESCALONES = [TOPE_PX, 1.25, 1, 0.85, 0.7].filter((v, i) => i === 0 || v < TOPE_PX);
+const PUNTOS_MOVIL = 600000;           // puntos a la vez de la versión densa en móvil
+let escalon = 0;
+let pendiente = 60;                    // fotogramas que quedan por pintar aunque nada se mueva
+function pide(n = 40) { if (n > pendiente) pendiente = n; }
+let ocupado = Infinity;                // hasta cuándo no se mide el ritmo (cargas y cambios de escenario dan tirones propios)
 const renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(ESCALONES[0]);
 renderer.setClearColor(0x1b1f23);
 const escena = new THREE.Scene();
 const camara = new THREE.PerspectiveCamera(50, 1, 0.05, 200);
-escena.add(new SparkRenderer({ renderer }));
+const spark = new SparkRenderer(Object.assign({ renderer, maxStdDev: Math.sqrt(MOVIL ? 5 : 8), onDirty: () => pide() },
+  MOVIL ? { lodSplatCount: PUNTOS_MOVIL } : {}));
+escena.add(spark);
 
 // El coche queda con el largo sobre el eje X, el suelo en y = 0 y su centro en el origen.
 const ex = new THREE.Vector3(...MODELO.ejeLargo).normalize();
@@ -255,7 +271,7 @@ function ponFoto(e) {
     const u = cieloFoto.material.uniforms.mapa;
     if (u.value) u.value.dispose();                                    // solo una foto en memoria a la vez
     u.value = t;
-    fotoPuesta = e.foto; colocaFoto(e);
+    fotoPuesta = e.foto; colocaFoto(e); pide();
   }, undefined, () => {});
 }
 
@@ -358,11 +374,13 @@ function ponEscenario() {
   ponFoto(e);
 }
 function mueveEscenario(dt) {
+  // devuelve si el escenario está en movimiento (entonces hay que pintar todos los fotogramas)
   const e = ESCENARIOS[escenario];
-  if (!e.arriba) return;
-  if (!quieto) recorrido += e.velocidad * dt;
+  if (!e.arriba) return false;
+  const vivo = !quieto && e.velocidad > 0;
+  if (vivo) recorrido += e.velocidad * dt;
   texVia.offset.x = (recorrido / PERIODO) % 1;        // la carretera corre hacia atrás: el frontal del coche mira a +X
-  if (!e.farolas) return;
+  if (!e.farolas) return vivo;
   const total = N_FAROLAS * TRAMO, cerca = { "-1": 1e9, "1": 1e9 };
   for (const f of postes) {
     const x = ((f.userData.base - recorrido) % total + total) % total - total / 2;
@@ -377,6 +395,7 @@ function mueveEscenario(dt) {
   }
   // los destellos de los faros solo se ven desde delante
   for (const d of destellos) d.visible = camara.position.x - d.position.x > 0.3;
+  return vivo;
 }
 function etiqueta() {
   return ESCENARIOS[escenario].nombre + (coche === "detalle" && escenario !== "calle" ? " · más detalle" : "");
@@ -417,6 +436,7 @@ function limites() {
 const VISTAS = { frontal: [35, 12, 1], lateral: [90, 6, 1], trasera: [215, 14, 1], arriba: [60, 55, 1.15] };
 let ultima = "frontal";
 function mira(nombre) {
+  pide();
   ultima = nombre;
   anim = null;
   saleDeZona();
@@ -427,6 +447,7 @@ function mira(nombre) {
   mandos.update();
 }
 function ajusta() {
+  pide();
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camara.aspect = w / h;
@@ -588,7 +609,7 @@ lienzo.addEventListener("pointerup", (ev) => {
     toqueAnterior = { x: ev.clientX, y: ev.clientY, t: ahora };
   }
 });
-window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, pon: (e, c) => { if (e) escenario = e; if (c) coche = c; aplica(); }, ESCENARIOS, lucesLado, cieloFoto, va: (r) => { recorrido = r; }, puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
+window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, pon: (e, c) => { if (e) escenario = e; if (c) coche = c; aplica(); }, ESCENARIOS, lucesLado, cieloFoto, spark, renderer, MOVIL, estadoRitmo: () => ({ ritmo, escalon, px: renderer.getPixelRatio(), pendiente }), va: (r) => { recorrido = r; }, puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
 
 async function descarga(url, alRecibir) {
   const r = await fetch(url);
@@ -616,7 +637,7 @@ function cargaModo(cual, avisa) {
     const partes = [];
     for (const archivo of ficha.archivos) {
       const bytes = await descarga(archivo, (n) => { recibido += n; avisa(recibido / 1048576, ficha.megas); });
-      const parte = new SplatMesh({ fileBytes: bytes, fileName: archivo });
+      const parte = new SplatMesh(Object.assign({ fileBytes: bytes, fileName: archivo }, MOVIL && cual === "detalle" ? { lod: true } : {}));
       grupos[cual].add(parte);
       partes.push(parte.initialized);
     }
@@ -634,6 +655,7 @@ function aplica() {
   const nuevo = escenario === "calle" ? "calle" : coche;
   const cambiaEscena = (modo === "calle") !== (nuevo === "calle");
   modo = nuevo;
+  ocupado = performance.now() + 1500;
   for (const k in grupos) grupos[k].visible = k === modo;
   ponEscenario();
   ajusta();
@@ -645,6 +667,7 @@ function aplica() {
 }
 async function carga2(cual, b) {
   b.disabled = true;
+  ocupado = Infinity;
   try {
     await cargaModo(cual, (mb, total) => { estado.textContent = "bajando, " + mb.toFixed(0) + " de " + total.toFixed(0) + " MB"; });
     return true;
@@ -653,6 +676,7 @@ async function carga2(cual, b) {
     return false;
   } finally {
     b.disabled = false;
+    ocupado = performance.now() + 1500;
   }
 }
 document.getElementById("escenarios").addEventListener("click", async (ev) => {
@@ -683,6 +707,7 @@ try {
   });
   carga.hidden = true;
   aplica();
+  ocupado = performance.now() + 2500;
   requestAnimationFrame(() => requestAnimationFrame(ajustaZonas));
   window.__listo = true;
 } catch (err) {
@@ -690,14 +715,41 @@ try {
   document.getElementById("pista").hidden = true;
 }
 
+// Mide el ritmo real y, si va por debajo de 25 fotogramas por segundo dos veces seguidas, baja un escalón:
+// primero píxeles y, en móvil con la versión densa, después puntos.
+let tAnterior = 0, suma = 0, cuenta = 0, lentas = 0, ritmo = 0;
+const diag = parametros.has("fps") ? document.body.appendChild(Object.assign(document.createElement("div"), { id: "diag" })) : null;
+function mideRitmo(ahora) {
+  const antes = tAnterior; tAnterior = ahora;
+  const dt = ahora - antes;
+  if (!antes || dt > 400 || ahora < ocupado) return;
+  suma += dt; cuenta++;
+  if (suma < 1200) return;
+  const media = suma / cuenta; suma = 0; cuenta = 0; ritmo = 1000 / media;
+  if (media > 40) {
+    if (++lentas >= 2) {
+      lentas = 0;
+      if (escalon < ESCALONES.length - 1) { escalon++; renderer.setPixelRatio(ESCALONES[escalon]); }
+      else if (MOVIL && coche === "detalle" && spark.lodSplatCount > 250000) spark.lodSplatCount = Math.round(spark.lodSplatCount * 0.7);
+      ocupado = ahora + 600;
+    }
+  } else lentas = 0;
+  if (diag) diag.textContent = ritmo.toFixed(0) + " fps · px " + renderer.getPixelRatio().toFixed(2) + (MOVIL ? " · móvil" : " · PC") +
+    (MOVIL && coche === "detalle" ? " · " + Math.round(spark.lodSplatCount / 1000) + "k" : "");
+}
+mandos.addEventListener("change", () => pide());
+for (const tipo of ["pointerdown", "pointerup", "wheel", "keydown"]) window.addEventListener(tipo, () => pide(), { capture: true, passive: true });
 const reloj = new THREE.Clock();
-renderer.setAnimationLoop(() => {
-  mueveEscenario(Math.min(reloj.getDelta(), 0.1));
+renderer.setAnimationLoop((ahora) => {
+  const vivo = mueveEscenario(Math.min(reloj.getDelta(), 0.1)) || !!anim || mandos.autoRotate;
   anima();
   sujeta();
-  mandos.update();
+  if (mandos.update()) pide();
+  if (!vivo && pendiente <= 0) { tAnterior = 0; return; }      // nada cambia: no se pinta
+  pendiente--;
   renderer.render(escena, camara);
   colocaZonas();
+  mideRitmo(ahora);
 });
 </script>
 </body>
