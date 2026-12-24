@@ -50,7 +50,10 @@ button:disabled { opacity: 0.6; }
 #zonas { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .zona { position: absolute; left: 0; top: 0; width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; }
 .zona::after { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid var(--acento); background: rgba(20, 23, 26, 0.5); }
-#volver { position: fixed; top: 54px; left: 16px; }
+#volver { position: fixed; top: 100px; left: 16px; }
+#escenarios { position: fixed; top: 50px; left: 0; right: 0; display: flex; gap: 6px; padding: 0 16px; overflow-x: auto; justify-content: safe center; scrollbar-width: none; pointer-events: none; }
+#escenarios::-webkit-scrollbar { display: none; }
+#escenarios button { pointer-events: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; white-space: nowrap; border-radius: 999px; flex: none; }
 [hidden] { display: none !important; }
 </style>
 <script type="importmap">
@@ -73,6 +76,14 @@ button:disabled { opacity: 0.6; }
   <span id="estado">cargando</span>
 </div>
 
+<div id="escenarios" role="group" aria-label="Escenario">
+  <button type="button" data-escenario="estudio" aria-pressed="true">Estudio</button>
+  <button type="button" data-escenario="carretera" aria-pressed="false">Carretera</button>
+  <button type="button" data-escenario="atardecer" aria-pressed="false">Atardecer</button>
+  <button type="button" data-escenario="noche" aria-pressed="false">Noche</button>
+  <button type="button" data-escenario="calle" aria-pressed="false">Calle real</button>
+</div>
+
 <div class="barra" id="abajo">
   <div id="vistas">
     <button type="button" data-vista="frontal">Frontal</button>
@@ -81,7 +92,6 @@ button:disabled { opacity: 0.6; }
     <button type="button" data-vista="arriba">Desde arriba</button>
     <button type="button" id="giro" aria-pressed="false">Girar solo</button>
     <button type="button" id="detalle" aria-pressed="false">Más detalle</button>
-    <button type="button" id="calle" aria-pressed="false">Ver en la calle</button>
   </div>
   <p id="ayuda">Un dedo gira, dos acercan. Toca un círculo, o da dos toques, para ver una zona de cerca.</p>
 </div>
@@ -94,7 +104,7 @@ button:disabled { opacity: 0.6; }
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
+import { SparkRenderer, SplatMesh, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode } from "@sparkjsdev/spark";
 
 // Ficha del modelo. Las posiciones están en el sistema de las fotos; el visor las gira para que el coche quede derecho.
 const MODELO = {
@@ -166,6 +176,166 @@ function sueloDeEstudio() {
   return malla;
 }
 const suelo = sueloDeEstudio();
+
+// ---------- Escenarios ----------
+// El coche lleva la luz de sus fotos "pintada": aquí se cambia lo de alrededor (cielo, suelo, niebla), se tiñe el coche
+// para que case y, de noche, unas luces falsas recorren la chapa al pasar las farolas. No son reflejos reales.
+const ESCENARIOS = {
+  estudio: { nombre: "estudio" },
+  carretera: { nombre: "carretera", arriba: "#4f7fb8", horizonte: "#cfdbe6", campo: "#6f7d55", sol: [0.35, 0.8, -0.5], cSol: "#fff6e0", brilloSol: 0.5,
+    tinte: [1, 1, 1], luzSuelo: [1, 1, 1], estrellas: 0, velocidad: 24 },
+  atardecer: { nombre: "atardecer", arriba: "#27376b", horizonte: "#f2a05a", campo: "#5a4a3c", sol: [-0.55, 0.1, -0.83], cSol: "#ffb060", brilloSol: 1.4,
+    tinte: [1.0, 0.8, 0.64], luzSuelo: [0.95, 0.72, 0.58], estrellas: 0, velocidad: 24 },
+  noche: { nombre: "noche", arriba: "#03050b", horizonte: "#111c33", campo: "#0c1016", sol: [0.4, 0.5, 0.75], cSol: "#cfd8ff", brilloSol: 0.25,
+    tinte: [0.26, 0.3, 0.42], luzSuelo: [0.2, 0.23, 0.32], estrellas: 1, velocidad: 19, farolas: true },
+  calle: { nombre: "calle real" }
+};
+const PERIODO = 11;          // largo de una raya de carril más su hueco
+const TRAMO = 26;            // separación entre farolas
+const N_FAROLAS = 12;        // por cada lado
+const cielo = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 24), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { cArriba: { value: new THREE.Color() }, cHorizonte: { value: new THREE.Color() }, cSuelo: { value: new THREE.Color() },
+    cSol: { value: new THREE.Color() }, sol: { value: new THREE.Vector3(0, 1, 0) }, brilloSol: { value: 0 }, estrellas: { value: 0 } },
+  vertexShader: "varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `
+    uniform vec3 cArriba, cHorizonte, cSuelo, cSol, sol; uniform float brilloSol, estrellas; varying vec3 vDir;
+    float azar(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    void main() {
+      vec3 d = normalize(vDir); float h = d.y;
+      vec3 c = h > 0.0 ? mix(cHorizonte, cArriba, pow(h, 0.45)) : mix(cHorizonte, cSuelo, pow(min(-h * 8.0, 1.0), 0.6));
+      float s = max(dot(d, normalize(sol)), 0.0);
+      c += cSol * brilloSol * (pow(s, 700.0) * 4.0 + pow(s, 28.0) * 0.5 + pow(s, 4.0) * 0.14);
+      if (estrellas > 0.0 && h > 0.02) {
+        vec3 q = floor(d * 520.0); float e = azar(q);
+        c += vec3(step(0.9993, e)) * estrellas * (0.45 + 0.55 * azar(q + 7.0)) * smoothstep(0.02, 0.3, h);
+      }
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }` }));
+cielo.renderOrder = -10; cielo.frustumCulled = false; cielo.visible = false; escena.add(cielo);
+
+function texturaCarretera() {
+  // una pieza que se repite a lo largo: asfalto con arcenes, líneas de borde continuas y dos líneas discontinuas (tres carriles)
+  const W = 256, H = 2048, ANCHO = 64, k = H / ANCHO, cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d"), z = (u) => H / 2 + u * k;
+  g.fillStyle = "#77805f"; g.fillRect(0, 0, W, H);                                   // cuneta
+  g.fillStyle = "#3d3f43"; g.fillRect(0, z(-5.6), W, 11.2 * k);                      // asfalto
+  for (let i = 0; i < 9000; i++) {                                                    // grano del asfalto
+    const v = 50 + Math.random() * 40;
+    g.fillStyle = "rgba(" + v + "," + v + "," + (v + 4) + ",0.5)";
+    g.fillRect(Math.random() * W, z(-5.6) + Math.random() * 11.2 * k, 1.5, 1.5);
+  }
+  g.fillStyle = "#e4e2d6";
+  for (const u of [-4.85, 4.85]) g.fillRect(0, z(u) - 2.5, W, 5);                     // líneas de borde
+  for (const u of [-1.6, 1.6]) g.fillRect(0, z(u) - 2.2, W * 4 / PERIODO, 4.4);       // discontinuas
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+const LARGO_VIA = PERIODO * 26;
+const texVia = texturaCarretera(); texVia.repeat.set(LARGO_VIA / PERIODO, 1);
+const via = new THREE.Mesh(new THREE.PlaneGeometry(LARGO_VIA, 64), new THREE.MeshBasicMaterial({ map: texVia }));
+via.rotation.x = -Math.PI / 2; via.position.y = 0.004; via.visible = false; escena.add(via);
+const campo = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshBasicMaterial({ color: 0x77805f }));
+campo.rotation.x = -Math.PI / 2; campo.position.y = -0.02; campo.visible = false; escena.add(campo);
+
+function texturaMancha(dentro, fuera, medio = 0.55, fuerzaMedio = "0.45)") {
+  const N = 256, cv = document.createElement("canvas"); cv.width = cv.height = N;
+  const g = cv.getContext("2d"), d = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  d.addColorStop(0, dentro); d.addColorStop(medio, fuera.replace("0)", fuerzaMedio)); d.addColorStop(1, fuera);
+  g.fillStyle = d; g.fillRect(0, 0, N, N);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// sombra bajo el coche en los escenarios de carretera (se pinta antes que el coche)
+const sombra = new THREE.Mesh(new THREE.PlaneGeometry(MODELO.largo * 1.25, MODELO.ancho * 1.45),
+  new THREE.MeshBasicMaterial({ map: texturaMancha("rgba(0,0,0,0.9)", "rgba(0,0,0,0)"), transparent: true, depthWrite: false, fog: false }));
+sombra.rotation.x = -Math.PI / 2; sombra.position.y = 0.02; sombra.renderOrder = -5; sombra.visible = false; escena.add(sombra);
+
+// farolas de la noche: poste, punto de luz y charco de luz en el asfalto
+const farolas = new THREE.Group(); farolas.visible = false; escena.add(farolas);
+const texLuz = texturaMancha("rgba(255,214,150,1)", "rgba(255,170,80,0)");
+const matPoste = new THREE.MeshBasicMaterial({ color: 0x0b0d10 });
+const matCharco = new THREE.MeshBasicMaterial({ map: texLuz, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, fog: false });
+const matFoco = new THREE.SpriteMaterial({ map: texLuz, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+const postes = [];
+for (let i = 0; i < N_FAROLAS * 2; i++) {
+  const lado = i % 2 ? 1 : -1, f = new THREE.Group();
+  const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 7, 8), matPoste); poste.position.set(0, 3.5, lado * 7.6);
+  const brazo = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.4), matPoste); brazo.position.set(0, 7, lado * 6.5);
+  const foco = new THREE.Sprite(matFoco); foco.position.set(0, 6.9, lado * 5.4); foco.scale.set(2.6, 2.6, 1); foco.renderOrder = -3;
+  const charco = new THREE.Mesh(new THREE.PlaneGeometry(17, 13), matCharco); charco.rotation.x = -Math.PI / 2; charco.position.set(0, 0.012, lado * 4.6); charco.renderOrder = -4;
+  f.add(poste, brazo, foco, charco);
+  f.userData = { base: Math.floor(i / 2) * TRAMO + (lado > 0 ? TRAMO / 2 : 0), lado };
+  farolas.add(f); postes.push(f);
+}
+// luces falsas sobre el coche: una por lado, sigue a la farola más cercana y multiplica el color de la chapa
+const luces = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, sdfSmooth: 0.1, softEdge: 1.6 });
+const lucesLado = [-1, 1].map((lado) => {
+  const l = new SplatEditSdf({ type: SplatEditSdfType.SPHERE, color: new THREE.Color(1, 1, 1), opacity: 1, radius: 1.3 });
+  l.userData = { lado }; luces.add(l); return l;
+});
+luces.visible = false;
+let lucesPuestas = false;
+// faros encendidos de noche: dos destellos y su luz sobre el asfalto
+const farosCoche = new THREE.Group(); farosCoche.visible = false; escena.add(farosCoche);
+const destellos = [-1, 1].map((lado) => {
+  const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: texturaMancha("rgba(255,250,235,1)", "rgba(255,240,200,0)", 0.18, "0.22)"), transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  d.position.set(1.84, 0.62, lado * 0.58); d.scale.set(0.6, 0.6, 1); d.renderOrder = 5; farosCoche.add(d); return d;
+});
+const hazSuelo = new THREE.Mesh(new THREE.PlaneGeometry(13, 5.5), new THREE.MeshBasicMaterial({ map: texturaMancha("rgba(255,244,214,1)", "rgba(255,240,200,0)"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5, fog: false }));
+hazSuelo.rotation.x = -Math.PI / 2; hazSuelo.position.set(7.6, 0.014, 0); hazSuelo.renderOrder = -4; farosCoche.add(hazSuelo);
+
+let escenario = "estudio";
+let coche = "solo";                      // qué versión del coche se ve: "solo" (ligera) o "detalle" (densa)
+let recorrido = 0;                       // lo que ha "avanzado" el coche por la carretera
+const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function ponEscenario() {
+  const e = ESCENARIOS[escenario], via3d = !!e.arriba;
+  suelo.visible = escenario === "estudio";
+  cielo.visible = via.visible = campo.visible = sombra.visible = via3d;
+  farolas.visible = farosCoche.visible = !!e.farolas;
+  luces.visible = !!e.farolas;
+  if (e.farolas && !lucesPuestas) { escena.add(luces); lucesPuestas = true; }
+  if (!e.farolas && lucesPuestas) { escena.remove(luces); lucesPuestas = false; }
+  const tinte = e.tinte || [1, 1, 1];
+  for (const k of ["solo", "detalle"]) for (const m of grupos[k].children) if (m.recolor) m.recolor.setRGB(tinte[0], tinte[1], tinte[2]);
+  if (via3d) {
+    const u = cielo.material.uniforms;
+    u.cArriba.value.set(e.arriba); u.cHorizonte.value.set(e.horizonte); u.cSuelo.value.set(e.campo).multiply(new THREE.Color(...e.luzSuelo));
+    u.cSol.value.set(e.cSol); u.sol.value.set(...e.sol); u.brilloSol.value = e.brilloSol; u.estrellas.value = e.estrellas;
+    via.material.color.setRGB(...e.luzSuelo);
+    campo.material.color.set(0x77805f).multiply(new THREE.Color(...e.luzSuelo));
+    escena.fog = new THREE.Fog(new THREE.Color(e.horizonte), 22, 125);
+  } else {
+    escena.fog = null;
+  }
+}
+function mueveEscenario(dt) {
+  const e = ESCENARIOS[escenario];
+  if (!e.arriba) return;
+  if (!quieto) recorrido += e.velocidad * dt;
+  texVia.offset.x = (recorrido / PERIODO) % 1;        // la carretera corre hacia atrás: el frontal del coche mira a +X
+  if (!e.farolas) return;
+  const total = N_FAROLAS * TRAMO, cerca = { "-1": 1e9, "1": 1e9 };
+  for (const f of postes) {
+    const x = ((f.userData.base - recorrido) % total + total) % total - total / 2;
+    f.position.x = x;
+    if (Math.abs(x) < Math.abs(cerca[f.userData.lado])) cerca[f.userData.lado] = x;
+  }
+  for (const l of lucesLado) {
+    const x = cerca[l.userData.lado], fuerza = Math.max(0, 1 - Math.abs(x) / 12);
+    l.position.set(THREE.MathUtils.clamp(x, -3.2, 3.2), 1.5, l.userData.lado * 1.0);
+    const k = 1 + 3.4 * fuerza * fuerza;                 // cuánto aclara la chapa esa farola
+    l.color.setRGB(k, 1 + (k - 1) * 0.8, 1 + (k - 1) * 0.52);
+  }
+  // los destellos de los faros solo se ven desde delante
+  for (const d of destellos) d.visible = camara.position.x - d.position.x > 0.3;
+}
+function etiqueta() {
+  return ESCENARIOS[escenario].nombre + (coche === "detalle" && escenario !== "calle" ? " · más detalle" : "");
+}
 
 const mandos = new OrbitControls(camara, lienzo);
 mandos.enablePan = true;              // dos dedos (o botón derecho) desplazan el punto que se mira
@@ -333,7 +503,7 @@ function saleDeZona() {
   mandos.maxPolarAngle = 1.5;
   limites();
   botonVolver.hidden = true;
-  estado.textContent = ETIQUETAS[modo];
+  estado.textContent = etiqueta();
 }
 botonVolver.addEventListener("click", () => mira(ultima));
 const enPantalla = new THREE.Vector3();
@@ -373,7 +543,7 @@ lienzo.addEventListener("pointerup", (ev) => {
     toqueAnterior = { x: ev.clientX, y: ev.clientY, t: ahora };
   }
 });
-window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, muestra: (c) => muestra(c), puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
+window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, pon: (e, c) => { if (e) escenario = e; if (c) coche = c; aplica(); }, ESCENARIOS, lucesLado, va: (r) => { recorrido = r; }, puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
 
 async function descarga(url, alRecibir) {
   const r = await fetch(url);
@@ -410,39 +580,52 @@ function cargaModo(cual, avisa) {
   cargado[cual].catch(() => { delete cargado[cual]; });
   return cargado[cual];
 }
-const ETIQUETAS = { solo: "solo el coche", detalle: "más detalle", calle: "en la calle" };
-const botones = { detalle: document.getElementById("detalle"), calle: document.getElementById("calle") };
-if (!MODELO.conCalle) botones.calle.hidden = true;
-if (!MODELO.conDetalle) botones.detalle.hidden = true;
-function muestra(cual) {
-  // al pasar de la versión ligera a la densa la cámara no se mueve, para poder comparar el mismo encuadre
-  const cambiaEscena = (modo === "calle") !== (cual === "calle");
-  modo = cual;
-  for (const k in grupos) grupos[k].visible = k === cual;
-  suelo.visible = cual !== "calle";
+const botonDetalle = document.getElementById("detalle");
+const botonesEscenario = [...document.querySelectorAll("#escenarios button")];
+if (!MODELO.conDetalle) botonDetalle.hidden = true;
+if (!MODELO.conCalle) botonesEscenario.find((b) => b.dataset.escenario === "calle").hidden = true;
+function aplica() {
+  // al pasar de la versión ligera a la densa, o entre escenarios, la cámara no se mueve; solo al entrar o salir de la calle real
+  const nuevo = escenario === "calle" ? "calle" : coche;
+  const cambiaEscena = (modo === "calle") !== (nuevo === "calle");
+  modo = nuevo;
+  for (const k in grupos) grupos[k].visible = k === modo;
+  ponEscenario();
   ajusta();
   if (cambiaEscena) mira(ultima);
-  estado.textContent = ETIQUETAS[cual];
-  for (const k in botones) botones[k].setAttribute("aria-pressed", String(k === cual));
+  if (botonVolver.hidden) estado.textContent = etiqueta();
+  botonDetalle.setAttribute("aria-pressed", String(coche === "detalle"));
+  botonDetalle.disabled = escenario === "calle";
+  for (const b of botonesEscenario) b.setAttribute("aria-pressed", String(b.dataset.escenario === escenario));
 }
-
+async function carga2(cual, b) {
+  b.disabled = true;
+  try {
+    await cargaModo(cual, (mb, total) => { estado.textContent = "bajando, " + mb.toFixed(0) + " de " + total.toFixed(0) + " MB"; });
+    return true;
+  } catch (err) {
+    estado.textContent = "no se ha podido cargar";
+    return false;
+  } finally {
+    b.disabled = false;
+  }
+}
+document.getElementById("escenarios").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b || b.dataset.escenario === escenario) return;
+  if (b.dataset.escenario === "calle" && !(await carga2("calle", b))) return;
+  escenario = b.dataset.escenario;
+  aplica();
+});
 document.getElementById("vistas").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b) return;
   if (b.id === "giro") {
     mandos.autoRotate = !mandos.autoRotate;
     b.setAttribute("aria-pressed", String(mandos.autoRotate));
-  } else if (botones[b.id]) {
-    const cual = b.id;
-    if (modo === cual) { muestra("solo"); return; }
-    b.disabled = true;
-    try {
-      await cargaModo(cual, (mb, total) => { estado.textContent = "bajando, " + mb.toFixed(0) + " de " + total.toFixed(0) + " MB"; });
-      muestra(cual);
-    } catch (err) {
-      estado.textContent = "no se ha podido cargar";
-    }
-    b.disabled = false;
+  } else if (b.id === "detalle") {
+    if (coche === "detalle") { coche = "solo"; aplica(); return; }
+    if (await carga2("detalle", b)) { coche = "detalle"; aplica(); }
   } else if (VISTAS[b.dataset.vista]) {
     mira(b.dataset.vista);
   }
@@ -454,7 +637,7 @@ try {
     mensaje.textContent = "Descargando el coche, " + mb.toFixed(1) + " de " + total.toFixed(1) + " MB";
   });
   carga.hidden = true;
-  muestra("solo");
+  aplica();
   requestAnimationFrame(() => requestAnimationFrame(ajustaZonas));
   window.__listo = true;
 } catch (err) {
@@ -462,7 +645,9 @@ try {
   document.getElementById("pista").hidden = true;
 }
 
+const reloj = new THREE.Clock();
 renderer.setAnimationLoop(() => {
+  mueveEscenario(Math.min(reloj.getDelta(), 0.1));
   anima();
   sujeta();
   mandos.update();
