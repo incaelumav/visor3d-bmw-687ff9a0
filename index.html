@@ -51,7 +51,15 @@ button:disabled { opacity: 0.6; }
 .zona { position: absolute; left: 0; top: 0; width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; }
 .zona::after { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid var(--acento); background: rgba(20, 23, 26, 0.5); }
 #volver { position: fixed; top: 100px; left: 16px; }
-#diag { position: fixed; right: 8px; top: 98px; font: 12px monospace; color: #9fe870; background: rgba(0,0,0,0.55); padding: 2px 6px; border-radius: 4px; pointer-events: none; z-index: 9; }
+#velocidad { display: flex; align-items: center; gap: 10px; font-size: 14px; min-height: 40px; padding: 4px 14px; border: 1px solid var(--linea); border-radius: 999px; background: var(--panel); }
+#velocidad[hidden] { display: none; }
+#velocidad input { width: 140px; height: 32px; margin: 0; accent-color: var(--acento); touch-action: pan-y; }
+#velocidad output { min-width: 7ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--acento); }
+@media (orientation: landscape) and (max-height: 520px) {
+  /* móvil tumbado: el mando de velocidad va abajo a la izquierda, fuera de la columna de botones */
+  #velocidad { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: 12px; }
+}
+#diag { position: fixed; right: 8px; top: 100px; font: 12px monospace; color: #9fe870; background: rgba(0,0,0,0.55); padding: 2px 6px; border-radius: 4px; pointer-events: none; z-index: 9; }
 #escenarios { position: fixed; top: 50px; left: 0; right: 0; display: flex; gap: 6px; padding: 0 16px; overflow-x: auto; justify-content: safe center; scrollbar-width: none; pointer-events: none; }
 #escenarios::-webkit-scrollbar { display: none; }
 #escenarios button { pointer-events: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; white-space: nowrap; border-radius: 999px; flex: none; }
@@ -86,6 +94,11 @@ button:disabled { opacity: 0.6; }
 </div>
 
 <div class="barra" id="abajo">
+  <label id="velocidad" hidden>
+    <span>Velocidad</span>
+    <input type="range" id="mandoVelocidad" min="0" max="200" step="10" value="90">
+    <output id="textoVelocidad" for="mandoVelocidad">90 km/h</output>
+  </label>
   <div id="vistas">
     <button type="button" data-vista="frontal">Frontal</button>
     <button type="button" data-vista="lateral">Lateral</button>
@@ -200,13 +213,13 @@ const suelo = sueloDeEstudio();
 const ESCENARIOS = {
   estudio: { nombre: "estudio" },
   carretera: { nombre: "carretera", arriba: "#4f7fb8", horizonte: "#cfdbe6", campo: "#6f7d55", sol: [0.35, 0.8, -0.5], cSol: "#fff6e0", brilloSol: 0.5,
-    tinte: [1, 1, 1], luzSuelo: [1, 1, 1], estrellas: 0, velocidad: 24,
+    tinte: [1, 1, 1], luzSuelo: [1, 1, 1], estrellas: 0,
     foto: "cielo_dia.jpg", solU: 0.579, tono: [1, 1, 1], niebla: "#aab0c1" },
   atardecer: { nombre: "atardecer", arriba: "#27376b", horizonte: "#f2a05a", campo: "#5a4a3c", sol: [-0.5, 0.1, 0.86], cSol: "#ffb060", brilloSol: 1.4,
-    tinte: [1.0, 0.84, 0.72], luzSuelo: [0.82, 0.68, 0.64], estrellas: 0, velocidad: 24,
+    tinte: [1.0, 0.84, 0.72], luzSuelo: [0.82, 0.68, 0.64], estrellas: 0,
     foto: "cielo_atardecer.jpg", solU: 0.644, tono: [1, 1, 1], niebla: "#8f8482" },
   noche: { nombre: "noche", arriba: "#03050b", horizonte: "#111c33", campo: "#0c1016", sol: [0.4, 0.5, 0.75], cSol: "#cfd8ff", brilloSol: 0.25,
-    tinte: [0.12, 0.14, 0.22], luzSuelo: [0.075, 0.085, 0.125], estrellas: 1, velocidad: 19, farolas: true,
+    tinte: [0.12, 0.14, 0.22], luzSuelo: [0.075, 0.085, 0.125], estrellas: 1, farolas: true,
     foto: "cielo_noche.jpg", solU: 0.622, tono: [0.42, 0.52, 0.95], potencia: 3, color: 0.3, niebla: "#06080e" },
   calle: { nombre: "calle real" }
 };
@@ -352,9 +365,24 @@ let escenario = "estudio";
 let coche = "solo";                      // qué versión del coche se ve: "solo" (ligera) o "detalle" (densa)
 let recorrido = 0;                       // lo que ha "avanzado" el coche por la carretera
 const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Velocidad de la carretera, a elegir con el mando (0 = parado). El coche real mide 4,52 m y el modelo 4,07 unidades.
+const METROS_POR_UNIDAD = 1.11;
+let kmh = quieto ? 0 : 90;
+const cajaVelocidad = document.getElementById("velocidad");
+const mandoVelocidad = document.getElementById("mandoVelocidad");
+const textoVelocidad = document.getElementById("textoVelocidad");
+function ponVelocidad(v) {
+  kmh = Math.max(0, Math.min(200, Math.round(v)));
+  mandoVelocidad.value = String(kmh);
+  textoVelocidad.textContent = kmh ? kmh + " km/h" : "parado";
+  pide();
+}
+mandoVelocidad.addEventListener("input", () => ponVelocidad(Number(mandoVelocidad.value)));
+ponVelocidad(kmh);
 function ponEscenario() {
   const e = ESCENARIOS[escenario], via3d = !!e.arriba;
   suelo.visible = escenario === "estudio";
+  cajaVelocidad.hidden = !via3d;
   cielo.visible = via.visible = campo.visible = sombra.visible = via3d;
   farolas.visible = farosCoche.visible = !!e.farolas;
   luces.visible = !!e.farolas;
@@ -378,8 +406,8 @@ function mueveEscenario(dt) {
   // devuelve si el escenario está en movimiento (entonces hay que pintar todos los fotogramas)
   const e = ESCENARIOS[escenario];
   if (!e.arriba) return false;
-  const vivo = !quieto && e.velocidad > 0;
-  if (vivo) recorrido += e.velocidad * dt;
+  const vivo = kmh > 0;
+  if (vivo) recorrido += kmh / 3.6 / METROS_POR_UNIDAD * dt;
   texVia.offset.x = (recorrido / PERIODO) % 1;        // la carretera corre hacia atrás: el frontal del coche mira a +X
   if (!e.farolas) return vivo;
   const total = N_FAROLAS * TRAMO, cerca = { "-1": 1e9, "1": 1e9 };
@@ -610,7 +638,7 @@ lienzo.addEventListener("pointerup", (ev) => {
     toqueAnterior = { x: ev.clientX, y: ev.clientY, t: ahora };
   }
 });
-window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, pon: (e, c) => { if (e) escenario = e; if (c) coche = c; aplica(); }, ESCENARIOS, lucesLado, cieloFoto, spark, renderer, MOVIL, estadoRitmo: () => ({ ritmo, escalon, px: renderer.getPixelRatio(), pendiente }), va: (r) => { recorrido = r; }, puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
+window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, pon: (e, c) => { if (e) escenario = e; if (c) coche = c; aplica(); }, ESCENARIOS, lucesLado, cieloFoto, spark, renderer, MOVIL, estadoRitmo: () => ({ ritmo, escalon, px: renderer.getPixelRatio(), pendiente }), va: (r) => { recorrido = r; }, velocidad: (k) => ponVelocidad(k), puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
 
 async function descarga(url, alRecibir) {
   const r = await fetch(url);
