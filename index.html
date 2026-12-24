@@ -110,7 +110,7 @@ import { SparkRenderer, SplatMesh, SplatEdit, SplatEditSdf, SplatEditSdfType, Sp
 // Ficha del modelo. Las posiciones están en el sistema de las fotos; el visor las gira para que el coche quede derecho.
 const MODELO = {
   solo: { archivos: ["bmw_solo.spz"], megas: 4.4 },                       // solo el coche, versión ligera (168.000 puntos)
-  detalle: { archivos: ["bmw_coche_a.spz", "bmw_coche_b.spz"], megas: 39.9 }, // solo el coche, versión densa (1.996.000 puntos) en dos mitades
+  detalle: { archivos: ["bmw_coche3_a.spz", "bmw_coche3_b.spz"], megas: 38.6 }, // solo el coche, versión densa (1.996.000 puntos) en dos mitades
   conDetalle: true,                                                       // false en las páginas donde no cabe la versión densa
   conCalle: true,                                                         // false en las páginas donde no caben los archivos de la calle
   calle: { archivos: ["bmw_cerca.spz", "bmw_fondo.spz"], megas: 36.6 },   // coche con su entorno, y fondo lejano aparte
@@ -135,6 +135,7 @@ const botonVolver = document.getElementById("volver");
 // Además solo se pinta cuando algo cambia, para no calentar el teléfono con la imagen quieta.
 const parametros = new URLSearchParams(location.search);
 const MOVIL = parametros.has("movil") || window.matchMedia("(pointer: coarse)").matches;
+if (parametros.get("denso") === "3840") MODELO.detalle.archivos = ["bmw_coche_a.spz", "bmw_coche_b.spz"];     // pasada anterior, para comparar (solo en local)
 const TOPE_PX = Math.min(window.devicePixelRatio || 1, MOVIL ? 1.5 : 2);
 const ESCALONES = [TOPE_PX, 1.25, 1, 0.85, 0.7].filter((v, i) => i === 0 || v < TOPE_PX);
 const PUNTOS_MOVIL = 600000;           // puntos a la vez de la versión densa en móvil
