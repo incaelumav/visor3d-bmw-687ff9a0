@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>BMW Serie 3 en 3D</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Un solo mundo visual, oscuro: el coche ocupa la pantalla y los mandos flotan encima. */
+  --fondo: #1b1f23;
+  --panel: rgba(20, 23, 26, 0.78);
+  --linea: rgba(214, 222, 228, 0.22);
+  --texto: #e9eef2;
+  --tenue: #9aa7b1;
+  --acento: #ffb224; /* ámbar de intermitente */
+  --titulo: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --cuerpo: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto); font-family: var(--cuerpo); overflow: hidden; }
+#lienzo { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.barra { position: fixed; left: 0; right: 0; display: flex; gap: 10px; padding: 12px 16px; pointer-events: none; }
+.barra > * { pointer-events: auto; }
+#arriba { top: 0; align-items: center; justify-content: space-between; background: linear-gradient(var(--panel), transparent); }
+h1 { font-family: var(--titulo); font-weight: 600; font-size: 22px; letter-spacing: 0.02em; margin: 0; text-wrap: balance; }
+#estado { font-size: 13px; color: var(--tenue); border: 1px solid var(--linea); border-radius: 999px; padding: 4px 10px; background: var(--panel); white-space: nowrap; }
+#abajo { bottom: 0; flex-direction: column; align-items: center; padding-bottom: max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--panel)); }
+#vistas { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+button { font: 500 15px var(--cuerpo); color: var(--texto); background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 10px 14px; min-height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); }
+button:disabled { opacity: 0.6; }
+#ayuda { font-size: 13px; color: var(--tenue); margin: 0; text-align: center; }
+#carga { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--fondo); padding: 16px; text-align: center; }
+#carga p { margin: 0; max-width: 34ch; }
+#pista { width: min(260px, 70vw); height: 6px; border-radius: 3px; background: var(--linea); overflow: hidden; }
+#relleno { height: 100%; width: 0%; background: var(--acento); transition: width 0.2s; }
+@media (prefers-reduced-motion: reduce) { #relleno { transition: none; } }
+@media (orientation: landscape) and (max-height: 520px) {
+  /* móvil tumbado: los botones pasan a una columna a la derecha para no tapar las ruedas */
+  #abajo { left: auto; top: 0; bottom: 0; right: 0; justify-content: center; background: none; padding: 12px max(12px, env(safe-area-inset-right)) 12px 12px; }
+  #vistas { flex-direction: column; flex-wrap: nowrap; gap: 5px; }
+  #vistas button { min-height: 38px; padding: 6px 12px; }
+  #ayuda { display: none; }
+}
+[hidden] { display: none !important; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+    "@sparkjsdev/spark": "https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="lienzo" aria-label="Vista 3D del coche"></canvas>
+
+<div class="barra" id="arriba">
+  <h1>BMW Serie 3</h1>
+  <span id="estado">cargando</span>
+</div>
+
+<div class="barra" id="abajo">
+  <div id="vistas">
+    <button type="button" data-vista="frontal">Frontal</button>
+    <button type="button" data-vista="lateral">Lateral</button>
+    <button type="button" data-vista="trasera">Trasera</button>
+    <button type="button" data-vista="arriba">Desde arriba</button>
+    <button type="button" id="giro" aria-pressed="false">Girar solo</button>
+    <button type="button" id="calle" aria-pressed="false">Ver en la calle</button>
+  </div>
+  <p id="ayuda">Un dedo gira. Dos dedos acercan o alejan.</p>
+</div>
+
+<div id="carga">
+  <p id="mensaje">Descargando el coche</p>
+  <div id="pista"><div id="relleno"></div></div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
+
+// Ficha del modelo. Las posiciones están en el sistema de las fotos; el visor las gira para que el coche quede derecho.
+const MODELO = {
+  solo: { archivos: ["bmw_solo.spz"], megas: 4.4 },                       // solo el coche
+  calle: { archivos: ["bmw_cerca.spz", "bmw_fondo.spz"], megas: 36.6 },   // coche con su entorno, y fondo lejano aparte
+  centroSuelo: [0.0545, 1.552, 0.9234],   // punto del suelo bajo el centro del coche
+  arriba: [0.0123, -0.902, -0.4316],      // normal del suelo
+  ejeLargo: [-0.9642, 0.1037, -0.2442],   // dirección del largo del coche
+  largo: 4.07, ancho: 1.72, alto: 1.27,   // medidas en unidades del modelo
+  frente: 90,                             // giro que deja el frontal mirando a la cámara
+  distanciaFotos: 4.2                     // distancia media a la que se hicieron las fotos
+};
+
+const lienzo = document.getElementById("lienzo");
+const mensaje = document.getElementById("mensaje");
+const relleno = document.getElementById("relleno");
+const estado = document.getElementById("estado");
+const carga = document.getElementById("carga");
+
+const renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x1b1f23);
+const escena = new THREE.Scene();
+const camara = new THREE.PerspectiveCamera(50, 1, 0.05, 200);
+escena.add(new SparkRenderer({ renderer }));
+
+// El coche queda con el largo sobre el eje X, el suelo en y = 0 y su centro en el origen.
+const ex = new THREE.Vector3(...MODELO.ejeLargo).normalize();
+const ey = new THREE.Vector3(...MODELO.arriba).normalize();
+const ez = new THREE.Vector3().crossVectors(ex, ey).normalize();
+const c = new THREE.Vector3(...MODELO.centroSuelo);
+const colocar = new THREE.Matrix4().set(
+  ex.x, ex.y, ex.z, -ex.dot(c),
+  ey.x, ey.y, ey.z, -ey.dot(c),
+  ez.x, ez.y, ez.z, -ez.dot(c),
+  0, 0, 0, 1);
+function grupoColocado() {
+  const g = new THREE.Group();
+  g.applyMatrix4(colocar);
+  escena.add(g);
+  return g;
+}
+const grupos = { solo: grupoColocado(), calle: grupoColocado() };
+grupos.calle.visible = false;
+
+// Suelo de estudio: un disco que se funde con el fondo, con una sombra suave bajo el coche.
+function sueloDeEstudio() {
+  const N = 1024, lado = 16, cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d");
+  const luz = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  luz.addColorStop(0, "#565d64"); luz.addColorStop(0.45, "#30363b"); luz.addColorStop(1, "#1b1f23");
+  g.fillStyle = luz; g.fillRect(0, 0, N, N);
+  const k = N / lado;
+  g.save(); g.translate(N / 2, N / 2); g.scale((MODELO.largo * 0.56) * k, (MODELO.ancho * 0.62) * k);
+  const sombra = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  sombra.addColorStop(0, "rgba(0,0,0,0.85)"); sombra.addColorStop(0.7, "rgba(0,0,0,0.55)"); sombra.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = sombra; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const malla = new THREE.Mesh(new THREE.PlaneGeometry(lado, lado), new THREE.MeshBasicMaterial({ map: tex }));
+  malla.rotation.x = -Math.PI / 2;
+  malla.position.y = 0.012;
+  escena.add(malla);
+  return malla;
+}
+const suelo = sueloDeEstudio();
+
+const mandos = new OrbitControls(camara, lienzo);
+mandos.enablePan = false;
+mandos.enableDamping = true;
+mandos.dampingFactor = 0.08;
+mandos.rotateSpeed = 0.7;
+mandos.minPolarAngle = 0.25;             // no pasa por la vertical
+mandos.maxPolarAngle = 1.5;              // no baja de la altura del suelo: debajo no hay nada reconstruido
+mandos.autoRotateSpeed = 1.2;
+mandos.target.set(0, MODELO.alto * 0.45, 0);
+
+let modo = "solo";
+const vertical = () => window.innerWidth < window.innerHeight;
+// distancia a la que cabe el coche entero de lado; en la calle no se puede pasar de donde estuvo el fotógrafo
+function distanciaBase() {
+  if (modo === "calle") return MODELO.distanciaFotos * 0.95;
+  const mitadHorizontal = Math.atan(Math.tan(THREE.MathUtils.degToRad(camara.fov / 2)) * camara.aspect);
+  return Math.max(MODELO.distanciaFotos * 0.9, (MODELO.largo * 0.56) / Math.tan(mitadHorizontal));
+}
+function limites() {
+  mandos.minDistance = MODELO.largo * 0.3;
+  mandos.maxDistance = modo === "calle" ? MODELO.distanciaFotos * 1.5 : distanciaBase() * 1.6;
+}
+const VISTAS = { frontal: [35, 12, 1], lateral: [90, 6, 1], trasera: [215, 14, 1], arriba: [60, 55, 1.15] };
+let ultima = "frontal";
+function mira(nombre) {
+  ultima = nombre;
+  const [az, el, factor] = VISTAS[nombre];
+  const a = THREE.MathUtils.degToRad(az + MODELO.frente), e = THREE.MathUtils.degToRad(el), d = distanciaBase() * factor;
+  camara.position.set(d * Math.cos(e) * Math.sin(a), mandos.target.y + d * Math.sin(e), d * Math.cos(e) * Math.cos(a));
+  mandos.update();
+}
+function ajusta() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camara.aspect = w / h;
+  camara.fov = vertical() ? (modo === "calle" ? 80 : 60) : 45;
+  camara.updateProjectionMatrix();
+  limites();
+}
+window.addEventListener("resize", () => { ajusta(); mira(ultima); });
+ajusta();
+mira("frontal");
+window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS };
+
+async function descarga(url, alRecibir) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("Un archivo del coche no se pudo descargar (" + r.status + ")");
+  if (!r.body) { const todo = new Uint8Array(await r.arrayBuffer()); alRecibir(todo.length); return todo; }
+  const lector = r.body.getReader(), trozos = [];
+  let recibido = 0;
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    trozos.push(value); recibido += value.length; alRecibir(value.length);
+  }
+  const todo = new Uint8Array(recibido);
+  let p = 0;
+  for (const t of trozos) { todo.set(t, p); p += t.length; }
+  return todo;
+}
+
+const cargado = {};
+function cargaModo(cual, avisa) {
+  if (cargado[cual]) return cargado[cual];
+  const ficha = MODELO[cual];
+  cargado[cual] = (async () => {
+    let recibido = 0;
+    const partes = [];
+    for (const archivo of ficha.archivos) {
+      const bytes = await descarga(archivo, (n) => { recibido += n; avisa(recibido / 1048576, ficha.megas); });
+      const parte = new SplatMesh({ fileBytes: bytes, fileName: archivo });
+      grupos[cual].add(parte);
+      partes.push(parte.initialized);
+    }
+    await Promise.all(partes);
+  })();
+  cargado[cual].catch(() => { delete cargado[cual]; });
+  return cargado[cual];
+}
+function muestra(cual) {
+  modo = cual;
+  grupos.solo.visible = cual === "solo";
+  grupos.calle.visible = cual === "calle";
+  suelo.visible = cual === "solo";
+  ajusta();
+  mira(ultima);
+  estado.textContent = cual === "solo" ? "solo el coche" : "en la calle";
+}
+
+document.getElementById("vistas").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.id === "giro") {
+    mandos.autoRotate = !mandos.autoRotate;
+    b.setAttribute("aria-pressed", String(mandos.autoRotate));
+  } else if (b.id === "calle") {
+    if (modo === "calle") { muestra("solo"); b.setAttribute("aria-pressed", "false"); return; }
+    b.disabled = true;
+    try {
+      await cargaModo("calle", (mb, total) => { estado.textContent = "bajando la calle, " + mb.toFixed(0) + " de " + total.toFixed(0) + " MB"; });
+      muestra("calle"); b.setAttribute("aria-pressed", "true");
+    } catch (err) {
+      estado.textContent = "la calle no se ha podido cargar";
+    }
+    b.disabled = false;
+  } else if (VISTAS[b.dataset.vista]) {
+    mira(b.dataset.vista);
+  }
+});
+
+try {
+  await cargaModo("solo", (mb, total) => {
+    relleno.style.width = Math.min(100, 100 * mb / total).toFixed(0) + "%";
+    mensaje.textContent = "Descargando el coche, " + mb.toFixed(1) + " de " + total.toFixed(1) + " MB";
+  });
+  carga.hidden = true;
+  muestra("solo");
+  window.__listo = true;
+} catch (err) {
+  mensaje.textContent = "No se ha podido cargar el coche. " + (err && err.message ? err.message : "") + " Recarga la página para volver a intentarlo.";
+  document.getElementById("pista").hidden = true;
+}
+
+renderer.setAnimationLoop(() => {
+  mandos.update();
+  renderer.render(escena, camara);
+});
+</script>
+</body>
+</html>
