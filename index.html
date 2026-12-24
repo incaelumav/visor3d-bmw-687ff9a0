@@ -47,6 +47,10 @@ button:disabled { opacity: 0.6; }
   #vistas button { min-height: 38px; padding: 6px 12px; }
   #ayuda { display: none; }
 }
+#zonas { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.zona { position: absolute; left: 0; top: 0; width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; }
+.zona::after { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid var(--acento); background: rgba(20, 23, 26, 0.5); }
+#volver { position: fixed; top: 54px; left: 16px; }
 [hidden] { display: none !important; }
 </style>
 <script type="importmap">
@@ -61,6 +65,8 @@ button:disabled { opacity: 0.6; }
 </head>
 <body>
 <canvas id="lienzo" aria-label="Vista 3D del coche"></canvas>
+<div id="zonas"></div>
+<button type="button" id="volver" hidden>Ver coche entero</button>
 
 <div class="barra" id="arriba">
   <h1>BMW Serie 3</h1>
@@ -74,10 +80,10 @@ button:disabled { opacity: 0.6; }
     <button type="button" data-vista="trasera">Trasera</button>
     <button type="button" data-vista="arriba">Desde arriba</button>
     <button type="button" id="giro" aria-pressed="false">Girar solo</button>
-    <button type="button" id="detalle" aria-pressed="false">Versión densa</button>
+    <button type="button" id="detalle" aria-pressed="false">Más detalle</button>
     <button type="button" id="calle" aria-pressed="false">Ver en la calle</button>
   </div>
-  <p id="ayuda">Un dedo gira. Dos dedos acercan o alejan.</p>
+  <p id="ayuda">Un dedo gira, dos acercan. Toca un círculo, o da dos toques, para ver una zona de cerca.</p>
 </div>
 
 <div id="carga">
@@ -93,7 +99,8 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 // Ficha del modelo. Las posiciones están en el sistema de las fotos; el visor las gira para que el coche quede derecho.
 const MODELO = {
   solo: { archivos: ["bmw_solo.spz"], megas: 4.4 },                       // solo el coche, versión ligera (168.000 puntos)
-  detalle: { archivos: ["bmw_coche_a.spz", "bmw_coche_b.spz"], megas: 37.7 }, // solo el coche, versión densa (1.886.000 puntos) en dos mitades
+  detalle: { archivos: ["bmw_coche_a.spz", "bmw_coche_b.spz"], megas: 39.9 }, // solo el coche, versión densa (1.996.000 puntos) en dos mitades
+  conDetalle: true,                                                       // false en las páginas donde no cabe la versión densa
   conCalle: true,                                                         // false en las páginas donde no caben los archivos de la calle
   calle: { archivos: ["bmw_cerca.spz", "bmw_fondo.spz"], megas: 36.6 },   // coche con su entorno, y fondo lejano aparte
   centroSuelo: [0.0545, 1.552, 0.9234],   // punto del suelo bajo el centro del coche
@@ -109,6 +116,7 @@ const mensaje = document.getElementById("mensaje");
 const relleno = document.getElementById("relleno");
 const estado = document.getElementById("estado");
 const carga = document.getElementById("carga");
+const botonVolver = document.getElementById("volver");
 
 const renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -160,7 +168,9 @@ function sueloDeEstudio() {
 const suelo = sueloDeEstudio();
 
 const mandos = new OrbitControls(camara, lienzo);
-mandos.enablePan = false;
+mandos.enablePan = true;              // dos dedos (o botón derecho) desplazan el punto que se mira
+mandos.screenSpacePanning = true;
+mandos.zoomToCursor = true;           // el zoom va hacia donde están los dedos o el ratón, no hacia el centro
 mandos.enableDamping = true;
 mandos.dampingFactor = 0.08;
 mandos.rotateSpeed = 0.7;
@@ -170,6 +180,13 @@ mandos.autoRotateSpeed = 1.2;
 mandos.target.set(0, MODELO.alto * 0.45, 0);
 
 let modo = "solo";
+let anim = null;                         // movimiento suave en curso hacia un punto tocado
+// El punto que se mira no puede salir de la caja del coche: así nunca se pierde de vista.
+const CAJA = new THREE.Box3(
+  new THREE.Vector3(-MODELO.largo / 2, 0.08, -MODELO.ancho / 2),
+  new THREE.Vector3(MODELO.largo / 2, MODELO.alto, MODELO.ancho / 2));
+let zona = null;                         // zona de detalle en la que se está, o null si se ve el coche entero
+let cajaActiva = CAJA;                   // de dónde no puede salir el punto que se mira
 const vertical = () => window.innerWidth < window.innerHeight;
 // distancia a la que cabe el coche entero de lado; en la calle no se puede pasar de donde estuvo el fotógrafo
 function distanciaBase() {
@@ -178,13 +195,17 @@ function distanciaBase() {
   return Math.max(MODELO.distanciaFotos * 0.9, (MODELO.largo * 0.56) / Math.tan(mitadHorizontal));
 }
 function limites() {
-  mandos.minDistance = MODELO.largo * 0.3;
+  if (zona) return;                      // dentro de una zona mandan sus propios límites
+  mandos.minDistance = MODELO.largo * 0.09;
   mandos.maxDistance = modo === "calle" ? MODELO.distanciaFotos * 1.5 : distanciaBase() * 1.6;
 }
 const VISTAS = { frontal: [35, 12, 1], lateral: [90, 6, 1], trasera: [215, 14, 1], arriba: [60, 55, 1.15] };
 let ultima = "frontal";
 function mira(nombre) {
   ultima = nombre;
+  anim = null;
+  saleDeZona();
+  mandos.target.set(0, MODELO.alto * 0.45, 0);   // las vistas vuelven a mirar al centro del coche
   const [az, el, factor] = VISTAS[nombre];
   const a = THREE.MathUtils.degToRad(az + MODELO.frente), e = THREE.MathUtils.degToRad(el), d = distanciaBase() * factor;
   camara.position.set(d * Math.cos(e) * Math.sin(a), mandos.target.y + d * Math.sin(e), d * Math.cos(e) * Math.cos(a));
@@ -198,10 +219,161 @@ function ajusta() {
   camara.updateProjectionMatrix();
   limites();
 }
-window.addEventListener("resize", () => { ajusta(); mira(ultima); });
+// Solo se recoloca la cámara al girar el móvil; si no, la barra del navegador al esconderse desharía el zoom.
+let eraVertical = vertical();
+window.addEventListener("resize", () => {
+  ajusta();
+  if (vertical() !== eraVertical) { eraVertical = vertical(); mira(ultima); }
+});
 ajusta();
 mira("frontal");
-window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, muestra: (c) => muestra(c) };
+// Dos toques seguidos (o doble clic) sobre una zona: la cámara pasa a girar alrededor de ese punto y se acerca.
+const rayo = new THREE.Raycaster();
+function puntoTocado(x, y) {
+  const r = lienzo.getBoundingClientRect();
+  camara.updateMatrixWorld();
+  rayo.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camara);
+  const cerca = CAJA.clone().expandByScalar(0.25);
+  try {
+    // primero se busca el punto real del modelo bajo el dedo
+    for (const g of rayo.intersectObjects(grupos[modo].children, false)) {
+      if (cerca.containsPoint(g.point)) return g.point.clone();
+    }
+  } catch (err) { /* si el modelo no admite la búsqueda, se usa la caja */ }
+  return rayo.ray.intersectBox(CAJA, new THREE.Vector3());
+}
+const sinMovimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function enfoca(p) {
+  const destino = p.clone().clamp(CAJA.min, CAJA.max);
+  const dir = camara.position.clone().sub(mandos.target).normalize();
+  const d = Math.min(camara.position.distanceTo(mandos.target), MODELO.largo * 0.36);
+  anim = { t0: performance.now(), dur: sinMovimiento ? 1 : 450,
+    a0: mandos.target.clone(), a1: destino, c0: camara.position.clone(), c1: destino.clone().add(dir.multiplyScalar(d)) };
+}
+function anima() {
+  if (!anim) return;
+  const k = Math.min(1, (performance.now() - anim.t0) / anim.dur), e = k * k * (3 - 2 * k);
+  mandos.target.lerpVectors(anim.a0, anim.a1, e);
+  camara.position.lerpVectors(anim.c0, anim.c1, e);
+  if (k >= 1) { const fin = anim.alTerminar; anim = null; if (fin) fin(); }
+}
+function terminaAnim() { if (anim) { anim.t0 = -1e9; anima(); } }
+function sujeta() {
+  const t = mandos.target;
+  if (anim || cajaActiva.containsPoint(t)) return;
+  const dentro = t.clone().clamp(cajaActiva.min, cajaActiva.max);
+  camara.position.add(dentro.clone().sub(t));
+  t.copy(dentro);
+}
+// Zonas de detalle: círculos sobre el coche. Al tocar uno, la cámara va a esa zona y solo se mueve dentro de un rango.
+// p = punto aproximado, n = hacia dónde mira esa parte del coche, d = distancia de la cámara. Al cargar, cada punto se pega a la superficie real.
+const ZONAS = [
+  { nombre: "rueda delantera", p: [1.33, 0.30, -0.80], n: [0, 0.05, -1], d: 1.2 },
+  { nombre: "rueda delantera", p: [1.33, 0.30, 0.80], n: [0, 0.05, 1], d: 1.2 },
+  { nombre: "rueda trasera", p: [-1.18, 0.30, -0.80], n: [0, 0.05, -1], d: 1.2 },
+  { nombre: "rueda trasera", p: [-1.18, 0.30, 0.80], n: [0, 0.05, 1], d: 1.2 },
+  { nombre: "faro", p: [1.78, 0.62, -0.58], n: [0.75, 0.2, -0.62], d: 1.1 },
+  { nombre: "faro", p: [1.78, 0.62, 0.58], n: [0.75, 0.2, 0.62], d: 1.1 },
+  { nombre: "retrovisor", p: [0.46, 0.93, -0.96], n: [0.3, 0.1, -0.95], d: 1.0 },
+  { nombre: "retrovisor", p: [0.46, 0.93, 0.96], n: [0.3, 0.1, 0.95], d: 1.0 },
+  { nombre: "frontal", p: [2.03, 0.60, 0], n: [1, 0.15, 0], d: 1.3 },
+  { nombre: "trasera", p: [-2.03, 0.86, 0], n: [-1, 0.2, 0], d: 1.3 }
+];
+const capaZonas = document.getElementById("zonas");
+for (const z of ZONAS) {
+  z.punto = new THREE.Vector3(...z.p);
+  z.normal = new THREE.Vector3(...z.n).normalize();
+  z.boton = document.createElement("button");
+  z.boton.type = "button";
+  z.boton.className = "zona";
+  z.boton.hidden = true;
+  z.boton.setAttribute("aria-label", "Acercar a " + z.nombre);
+  z.boton.addEventListener("click", () => entraEnZona(z));
+  capaZonas.append(z.boton);
+}
+let zonasListas = false;
+function ajustaZonas() {
+  for (const z of ZONAS) {
+    rayo.set(z.punto.clone().addScaledVector(z.normal, 1.5), z.normal.clone().negate());
+    try {
+      const g = rayo.intersectObjects(grupos.solo.children, false)[0];
+      if (g && g.point.distanceTo(z.punto) < 0.35) z.punto.copy(g.point);
+    } catch (err) { /* se queda el punto aproximado */ }
+  }
+  zonasListas = true;
+}
+function entraEnZona(z) {
+  mandos.autoRotate = false;
+  document.getElementById("giro").setAttribute("aria-pressed", "false");
+  for (const o of ZONAS) o.boton.hidden = true;
+  estado.textContent = z.nombre;
+  botonVolver.hidden = false;
+  anim = { t0: performance.now(), dur: sinMovimiento ? 1 : 700,
+    a0: mandos.target.clone(), a1: z.punto.clone(), c0: camara.position.clone(), c1: z.punto.clone().addScaledVector(z.normal, z.d),
+    alTerminar: () => {
+      // a partir de aquí la cámara solo se mueve dentro de un rango alrededor de la zona
+      zona = z;
+      const az = Math.atan2(z.normal.x, z.normal.z), pol = Math.acos(z.normal.y);
+      mandos.minAzimuthAngle = az - 0.8;
+      mandos.maxAzimuthAngle = az + 0.8;
+      mandos.minPolarAngle = Math.max(0.5, pol - 0.5);
+      mandos.maxPolarAngle = Math.min(1.5, pol + 0.3);
+      mandos.minDistance = 0.3;
+      mandos.maxDistance = z.d * 1.5;
+      cajaActiva = new THREE.Box3().setFromCenterAndSize(z.punto, new THREE.Vector3(0.6, 0.6, 0.6));
+    } };
+}
+function saleDeZona() {
+  if (!zona && botonVolver.hidden) return;
+  zona = null;
+  cajaActiva = CAJA;
+  mandos.minAzimuthAngle = -Infinity;
+  mandos.maxAzimuthAngle = Infinity;
+  mandos.minPolarAngle = 0.25;
+  mandos.maxPolarAngle = 1.5;
+  limites();
+  botonVolver.hidden = true;
+  estado.textContent = ETIQUETAS[modo];
+}
+botonVolver.addEventListener("click", () => mira(ultima));
+const enPantalla = new THREE.Vector3();
+function colocaZonas() {
+  if (!zonasListas) return;
+  const libre = !zona && !anim && botonVolver.hidden;
+  for (const z of ZONAS) {
+    let ver = libre && enPantalla.copy(camara.position).sub(z.punto).normalize().dot(z.normal) > 0.25;
+    if (ver) {
+      enPantalla.copy(z.punto).project(camara);
+      ver = enPantalla.z < 1 && Math.abs(enPantalla.x) < 0.95 && Math.abs(enPantalla.y) < 0.95;
+      if (ver) z.boton.style.transform = "translate(" + ((enPantalla.x + 1) / 2 * window.innerWidth).toFixed(1) + "px," + ((1 - enPantalla.y) / 2 * window.innerHeight).toFixed(1) + "px)";
+    }
+    if (z.boton.hidden === ver) z.boton.hidden = !ver;
+  }
+}
+const dedos = new Set();
+let toque = null, toqueAnterior = null;
+lienzo.addEventListener("pointerdown", (ev) => {
+  terminaAnim();
+  dedos.add(ev.pointerId);
+  toque = dedos.size === 1 ? { x: ev.clientX, y: ev.clientY, t: performance.now() } : null;
+});
+lienzo.addEventListener("pointercancel", (ev) => { dedos.delete(ev.pointerId); toque = null; });
+lienzo.addEventListener("pointerup", (ev) => {
+  dedos.delete(ev.pointerId);
+  if (!toque) return;
+  const ahora = performance.now();
+  const corto = ahora - toque.t < 300 && Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) < 10;
+  toque = null;
+  if (!corto) { toqueAnterior = null; return; }
+  if (toqueAnterior && ahora - toqueAnterior.t < 400 && Math.hypot(ev.clientX - toqueAnterior.x, ev.clientY - toqueAnterior.y) < 30) {
+    toqueAnterior = null;
+    const p = puntoTocado(ev.clientX, ev.clientY);
+    if (p) enfoca(p);
+  } else {
+    toqueAnterior = { x: ev.clientX, y: ev.clientY, t: ahora };
+  }
+});
+window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, muestra: (c) => muestra(c), puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
 
 async function descarga(url, alRecibir) {
   const r = await fetch(url);
@@ -238,9 +410,10 @@ function cargaModo(cual, avisa) {
   cargado[cual].catch(() => { delete cargado[cual]; });
   return cargado[cual];
 }
-const ETIQUETAS = { solo: "solo el coche", detalle: "versión densa, de prueba", calle: "en la calle" };
+const ETIQUETAS = { solo: "solo el coche", detalle: "más detalle", calle: "en la calle" };
 const botones = { detalle: document.getElementById("detalle"), calle: document.getElementById("calle") };
 if (!MODELO.conCalle) botones.calle.hidden = true;
+if (!MODELO.conDetalle) botones.detalle.hidden = true;
 function muestra(cual) {
   // al pasar de la versión ligera a la densa la cámara no se mueve, para poder comparar el mismo encuadre
   const cambiaEscena = (modo === "calle") !== (cual === "calle");
@@ -282,6 +455,7 @@ try {
   });
   carga.hidden = true;
   muestra("solo");
+  requestAnimationFrame(() => requestAnimationFrame(ajustaZonas));
   window.__listo = true;
 } catch (err) {
   mensaje.textContent = "No se ha podido cargar el coche. " + (err && err.message ? err.message : "") + " Recarga la página para volver a intentarlo.";
@@ -289,8 +463,11 @@ try {
 }
 
 renderer.setAnimationLoop(() => {
+  anima();
+  sujeta();
   mandos.update();
   renderer.render(escena, camara);
+  colocaZonas();
 });
 </script>
 </body>
