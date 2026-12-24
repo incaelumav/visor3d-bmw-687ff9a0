@@ -74,6 +74,7 @@ button:disabled { opacity: 0.6; }
     <button type="button" data-vista="trasera">Trasera</button>
     <button type="button" data-vista="arriba">Desde arriba</button>
     <button type="button" id="giro" aria-pressed="false">Girar solo</button>
+    <button type="button" id="detalle" aria-pressed="false">Versión densa</button>
     <button type="button" id="calle" aria-pressed="false">Ver en la calle</button>
   </div>
   <p id="ayuda">Un dedo gira. Dos dedos acercan o alejan.</p>
@@ -91,7 +92,9 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 
 // Ficha del modelo. Las posiciones están en el sistema de las fotos; el visor las gira para que el coche quede derecho.
 const MODELO = {
-  solo: { archivos: ["bmw_solo.spz"], megas: 4.4 },                       // solo el coche
+  solo: { archivos: ["bmw_solo.spz"], megas: 4.4 },                       // solo el coche, versión ligera (168.000 puntos)
+  detalle: { archivos: ["bmw_coche_a.spz", "bmw_coche_b.spz"], megas: 37.7 }, // solo el coche, versión densa (1.886.000 puntos) en dos mitades
+  conCalle: true,                                                         // false en las páginas donde no caben los archivos de la calle
   calle: { archivos: ["bmw_cerca.spz", "bmw_fondo.spz"], megas: 36.6 },   // coche con su entorno, y fondo lejano aparte
   centroSuelo: [0.0545, 1.552, 0.9234],   // punto del suelo bajo el centro del coche
   arriba: [0.0123, -0.902, -0.4316],      // normal del suelo
@@ -130,7 +133,8 @@ function grupoColocado() {
   escena.add(g);
   return g;
 }
-const grupos = { solo: grupoColocado(), calle: grupoColocado() };
+const grupos = { solo: grupoColocado(), detalle: grupoColocado(), calle: grupoColocado() };
+grupos.detalle.visible = false;
 grupos.calle.visible = false;
 
 // Suelo de estudio: un disco que se funde con el fondo, con una sombra suave bajo el coche.
@@ -197,7 +201,7 @@ function ajusta() {
 window.addEventListener("resize", () => { ajusta(); mira(ultima); });
 ajusta();
 mira("frontal");
-window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS };
+window.__visor = { mira, MODELO, camara, mandos, grupos, VISTAS, muestra: (c) => muestra(c) };
 
 async function descarga(url, alRecibir) {
   const r = await fetch(url);
@@ -234,14 +238,19 @@ function cargaModo(cual, avisa) {
   cargado[cual].catch(() => { delete cargado[cual]; });
   return cargado[cual];
 }
+const ETIQUETAS = { solo: "solo el coche", detalle: "versión densa, de prueba", calle: "en la calle" };
+const botones = { detalle: document.getElementById("detalle"), calle: document.getElementById("calle") };
+if (!MODELO.conCalle) botones.calle.hidden = true;
 function muestra(cual) {
+  // al pasar de la versión ligera a la densa la cámara no se mueve, para poder comparar el mismo encuadre
+  const cambiaEscena = (modo === "calle") !== (cual === "calle");
   modo = cual;
-  grupos.solo.visible = cual === "solo";
-  grupos.calle.visible = cual === "calle";
-  suelo.visible = cual === "solo";
+  for (const k in grupos) grupos[k].visible = k === cual;
+  suelo.visible = cual !== "calle";
   ajusta();
-  mira(ultima);
-  estado.textContent = cual === "solo" ? "solo el coche" : "en la calle";
+  if (cambiaEscena) mira(ultima);
+  estado.textContent = ETIQUETAS[cual];
+  for (const k in botones) botones[k].setAttribute("aria-pressed", String(k === cual));
 }
 
 document.getElementById("vistas").addEventListener("click", async (ev) => {
@@ -250,14 +259,15 @@ document.getElementById("vistas").addEventListener("click", async (ev) => {
   if (b.id === "giro") {
     mandos.autoRotate = !mandos.autoRotate;
     b.setAttribute("aria-pressed", String(mandos.autoRotate));
-  } else if (b.id === "calle") {
-    if (modo === "calle") { muestra("solo"); b.setAttribute("aria-pressed", "false"); return; }
+  } else if (botones[b.id]) {
+    const cual = b.id;
+    if (modo === cual) { muestra("solo"); return; }
     b.disabled = true;
     try {
-      await cargaModo("calle", (mb, total) => { estado.textContent = "bajando la calle, " + mb.toFixed(0) + " de " + total.toFixed(0) + " MB"; });
-      muestra("calle"); b.setAttribute("aria-pressed", "true");
+      await cargaModo(cual, (mb, total) => { estado.textContent = "bajando, " + mb.toFixed(0) + " de " + total.toFixed(0) + " MB"; });
+      muestra(cual);
     } catch (err) {
-      estado.textContent = "la calle no se ha podido cargar";
+      estado.textContent = "no se ha podido cargar";
     }
     b.disabled = false;
   } else if (VISTAS[b.dataset.vista]) {
