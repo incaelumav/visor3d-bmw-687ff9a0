@@ -1023,6 +1023,7 @@ import("./fotos.js").then((m) => m.iniciaFotos({ THREE, escena, camara, mandos, 
   caja: () => (tapa === "cerrada" ? CAJA : null),
   libre: () => !caminando && !anim && modo !== "calle",
   caminando: () => caminando,
+  dentro: () => zona !== null || !botonVolver.hidden,       // dentro de una zona de detalle no se enseñan los círculos de las fotos
   suelta: sueltaCamara,
   cabe: (p, minimo) => { minSuelto = Math.min(minSuelto, minimo); limites(); cajaActiva = cajaEntera().clone().expandByPoint(p); },
   ayuda: (texto) => { if (!caminando) ayuda.textContent = texto || AYUDA_NORMAL; }

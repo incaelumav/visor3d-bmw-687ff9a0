@@ -12,8 +12,13 @@
 //
 // En la dirección de la página, ?fotos=iman (o saltos, puntos, lupa, combo) abre ya con esa manera puesta.
 //
+// Al entrar por el círculo de un punto, la foto llega ya ampliada y centrada en ese punto (si es una foto general, hecha de
+// lejos, el punto ocuparía solo un trocito); al saltar a la foto vecina se sigue mirando al mismo punto.
 // Con una foto puesta: la rueda o el pellizco amplían la foto (sin mover la cámara) hasta su resolución completa; ampliada,
-// arrastrar la recorre. El fondo de la sala se quita con la silueta del flycase, así sigue viéndose el escenario elegido.
+// arrastrar la recorre. El fondo de la foto se quita con la silueta del objeto, así sigue viéndose el escenario elegido.
+//
+// Los puntos de interés que el visor no tiene como zona (el interior, la tapa por dentro, la bola...) vienen en la lista con
+// "circulo": este módulo les pone su círculo mientras "Fotos reales" está encendido.
 
 const NOMBRES = { iman: "1 · Imán", saltos: "2 · Saltos", puntos: "3 · Puntos", lupa: "4 · Lupa", combo: "5 · Imán + saltos" };
 const PISTAS = {
@@ -30,9 +35,9 @@ const ESTILO = `
 body.conFotos #volver { top: 146px; }
 body.caminando #fotosBarra, body.caminando #fotosBoton, body.caminando #fotoHud { display: none !important; }
 #fotoHud { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 14px; background: var(--panel); max-width: calc(100vw - 16px); }
-#fotoHud button { min-height: 40px; min-width: 40px; padding: 4px 10px; font-size: 15px; white-space: nowrap; }
+#fotoHud button { min-height: 40px; min-width: 40px; padding: 4px 10px; font-size: 15px; white-space: nowrap; flex: none; }
 @media (max-width: 480px) { #fotoHud { gap: 4px; padding: 5px; } #fotoHud button { min-width: 36px; padding: 4px 7px; font-size: 14px; } #fotoHud span { font-size: 12px; padding: 0 2px; } }
-#fotoHud span { font-size: 13px; color: var(--tenue); white-space: nowrap; padding: 0 4px; font-variant-numeric: tabular-nums; }
+#fotoHud span { font-size: 13px; color: var(--tenue); white-space: nowrap; padding: 0 4px; font-variant-numeric: tabular-nums; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #fotoPuntos { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .camarita { position: absolute; left: 0; top: 0; width: 34px; height: 34px; min-height: 0; margin: -17px 0 0 -17px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; }
 .camarita::after { content: ""; position: absolute; inset: 11px; border-radius: 50%; background: #fff; border: 2px solid rgba(20, 23, 26, 0.85); }
@@ -56,7 +61,7 @@ export async function iniciaFotos(v) {
 
   // ---------- Estado ----------
   let modoF = "no";
-  let actual = null;                // foto puesta: { mont, zona, k, f, prof }
+  let actual = null;                // foto puesta: { mont, zona, k, f, prof, mira }  (mira = el punto de interés al que se entró, o null)
   let vuelo = null;                 // movimiento en curso hacia una foto
   let pedido = null;                // foto que se está bajando para volar a ella
   let zoom = 1;                     // ampliación de la foto (1 = campo de visión normal del visor)
@@ -70,6 +75,7 @@ export async function iniciaFotos(v) {
   const uLupa = { value: new T.Vector4(0, 0, 1, 0) };
   const ARRIBA = new T.Vector3(0, 1, 0), tmp = new T.Vector3(), tmp2 = new T.Vector3();
   const limita = T.MathUtils.clamp;
+  const TALLA = v.talla || 1;       // las distancias de abajo están pensadas para un objeto de un metro; en uno mayor se estiran
   const zonasDe = (tapa) => datos.zonas.filter((z) => z.tapa === tapa);
 
   // ---------- Botones ----------
@@ -89,8 +95,19 @@ export async function iniciaFotos(v) {
   const textoHud = crea("span", {}, hud);
   const botonSalir = crea("button", { type: "button", textContent: "Seguir en 3D" }, hud);
   const capaPuntos = crea("div", { id: "fotoPuntos" });
+  const capaZonas = document.getElementById("zonas");
+  if (capaZonas) capaZonas.after(capaPuntos);          // debajo de los botones, como los círculos del visor
   const aro = crea("div", { id: "fotoAro", hidden: true });
   for (const z of datos.zonas) if (v.ZONAS[z.indice]) v.ZONAS[z.indice].boton.classList.add("conFoto");
+
+  // ---------- Círculos de los puntos que solo existen como foto ----------
+  const circulos = [];
+  for (const zona of datos.zonas) if (zona.circulo) {
+    const b = crea("button", { type: "button", className: "zona conFoto", hidden: true }, capaPuntos);
+    b.setAttribute("aria-label", "Foto real de " + zona.nombre);
+    b.addEventListener("click", () => vuelaA(zona, 0, puntoDe(zona)));
+    circulos.push({ zona, b, p: new T.Vector3(...zona.p), n: new T.Vector3(...zona.n), x: 0, y: 0 });
+  }
 
   // ---------- La cámara de cada foto, en metros del visor ----------
   function foto(id) {
@@ -209,7 +226,15 @@ export async function iniciaFotos(v) {
   }
 
   // ---------- Ir a una foto y salir de ella ----------
-  function vuelaA(zona, k) {
+  const puntoDe = (zona) => (zona.p ? new T.Vector3(...zona.p) : null);
+  // ¿Sale ese punto en la foto, sin pegarse al borde?
+  function saleEn(f, P) {
+    const pc = tmp2.copy(P).sub(f.Cw), z = pc.dot(f.fre);
+    if (z <= 0) return false;
+    const u = f.fx * pc.dot(f.der) / z + f.cx, w = f.fy * pc.dot(f.aba) / z + f.cy;
+    return u > 0.05 * f.W && u < 0.95 * f.W && w > 0.05 * f.H && w < 0.95 * f.H;
+  }
+  function vuelaA(zona, k, mira = null) {
     const ent = zona.fotos[k], f = foto(ent.foto), prof = ent.z * f.escala, ficha = (pedido = {});
     v.estado.textContent = "bajando la foto real…";
     monta(f, ent, prof).then((mont) => {
@@ -218,15 +243,24 @@ export async function iniciaFotos(v) {
       if (vuelo) desmonta(vuelo.entra);
       v.suelta();                                 // fuera los topes de la zona: desde aquí manda la foto
       mandos.enabled = false;
-      const q1 = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(f.Cw, tmp.copy(f.Cw).add(f.fre), ARRIBA));
-      const lejos = camara.position.distanceTo(f.Cw);
-      vuelo = { t0: performance.now(), dur: v.quieto ? 1 : limita(350 + lejos * 900, 450, 900), p0: camara.position.clone(), q0: camara.quaternion.clone(), p1: f.Cw, q1, z0: zoom, sale: actual ? actual.mont : null, entra: mont, zona, k, f, prof };
+      // Con un punto de interés: se llega mirándolo y con la ampliación justa para que en pantalla quepa medio metro alrededor
+      // (una foto de cerca ya lo trae así y se queda entera).
+      let hacia = tmp.copy(f.Cw).add(f.fre), z1 = 1;
+      if (mira && saleEn(f, mira)) {
+        const fondo = tmp2.copy(mira).sub(f.Cw).dot(f.fre), cabe = 2 * fondo * Math.tan(T.MathUtils.degToRad(camara.fov / 2)) * Math.min(1, camara.aspect);
+        z1 = limita(cabe / (0.5 * TALLA), 1, zoomMaximoDe(f));
+        if (z1 > 1.15) hacia = mira; else z1 = 1;
+      } else mira = null;
+      const q1 = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(f.Cw, hacia, ARRIBA));
+      const lejos = camara.position.distanceTo(f.Cw) / TALLA;
+      vuelo = { t0: performance.now(), dur: v.quieto ? 1 : limita(350 + lejos * 900, 450, 900), p0: camara.position.clone(), q0: camara.quaternion.clone(), p1: f.Cw, q1, z0: zoom, z1, mira, sale: actual ? actual.mont : null, entra: mont, zona, k, f, prof };
       v.pide();
     }).catch(() => { if (pedido === ficha) { pedido = null; v.estado.textContent = "no se ha podido bajar la foto"; } });
   }
   function encaja() {
     const { f, prof } = actual;
-    mandos.target.copy(f.Cw).addScaledVector(f.fre, prof);
+    if (zoom > 1) mandos.target.copy(f.Cw).add(camara.getWorldDirection(tmp).multiplyScalar(prof));     // se llegó mirando a un punto, no al centro de la foto
+    else mandos.target.copy(f.Cw).addScaledVector(f.fre, prof);
     mandos.minPolarAngle = 0.02; mandos.maxPolarAngle = Math.PI - 0.02;
     mandos.minAzimuthAngle = -Infinity; mandos.maxAzimuthAngle = Infinity;
     v.cabe(mandos.target, prof * 0.5);
@@ -234,6 +268,10 @@ export async function iniciaFotos(v) {
     mandos.enableZoom = false; mandos.enablePan = false;          // con la foto puesta, rueda y pellizco amplían la foto
     mandos.enabled = modoF !== "saltos";
     mandos.update();
+    if (zoom > 1) {                                                // ampliada: la vista la lleva este módulo (arrastrar recorre la foto)
+      camara.getWorldDirection(tmp); guinada = Math.atan2(-tmp.x, -tmp.z); cabeceo = Math.asin(limita(tmp.y, -1, 1));
+      mandos.enabled = false; orienta();
+    }
     refresca();
   }
   // Devuelve el mando de siempre. Si la cámara quedó fuera de los ángulos normales, se le deja seguir desde ahí.
@@ -259,7 +297,8 @@ export async function iniciaFotos(v) {
   }
   function orienta() { camara.rotation.set(cabeceo, guinada, 0, "YXZ"); }
   // Ampliar la foto: se estrecha el campo de visión, la cámara no se mueve. Lo que hay bajo el cursor se queda bajo el cursor.
-  function zoomMaximo() { return actual ? Math.max(2, 1.5 * actual.f.fy * Math.tan(T.MathUtils.degToRad(camara.fov / 2)) * 2 / lienzo.height) : 1; }
+  function zoomMaximoDe(f) { return Math.max(2, 1.5 * f.fy * Math.tan(T.MathUtils.degToRad(camara.fov / 2)) * 2 / lienzo.height); }
+  function zoomMaximo() { return actual ? zoomMaximoDe(actual.f) : 1; }
   function ponZoom(z, sx, sy) {
     if (!actual || vuelo) return;
     z = limita(z, 1, zoomMaximo());
@@ -310,7 +349,13 @@ export async function iniciaFotos(v) {
     }
     return listas[tapa];
   }
-  function salta(dir) { const o = vecina(dir); if (o && !vuelo) vuelaA(o.zona, o.k); }
+  function salta(dir) {
+    const o = vecina(dir);
+    if (!o || vuelo) return;
+    // se sigue mirando al mismo punto si sale en la foto nueva; si no, al punto de la zona de esa foto
+    const mira = actual.mira ? (saleEn(foto(o.id), actual.mira) ? actual.mira : puntoDe(o.zona)) : null;
+    vuelaA(o.zona, o.k, mira);
+  }
   const conFlechas = () => modoF === "saltos" || modoF === "combo";
   function refresca() {
     hud.hidden = !actual || vuelo !== null && !actual;
@@ -331,7 +376,7 @@ export async function iniciaFotos(v) {
     let mejor = null;
     for (const zona of zonasDe(tapa)) zona.fotos.forEach((ent, k) => {
       const f = foto(ent.foto), dist = camara.position.distanceTo(f.Cw), ang = dir.angleTo(f.fre);
-      if (f === vetada || dist > 0.32 || ang > 0.6) return;
+      if (f === vetada || dist > 0.32 * TALLA || ang > 0.6) return;
       const p = dist + 0.25 * ang;
       if (!mejor || p < mejor.p) mejor = { zona, k, p };
     });
@@ -441,7 +486,7 @@ export async function iniciaFotos(v) {
     barra.hidden = !hay; boton.setAttribute("aria-pressed", String(hay));
     document.body.classList.toggle("conFotos", hay);
     for (const k in pildoras) pildoras[k].setAttribute("aria-pressed", String(k === m));
-    v.ayuda(hay ? PISTAS[m] : null);
+    v.ayuda(hay ? PISTAS[m].replace("del flycase", v.objeto || "del flycase") : null);
     if (m === "puntos" && !marcas) creaMarcas();
     v.estado.textContent = v.etiqueta();
     v.pide();
@@ -504,13 +549,14 @@ export async function iniciaFotos(v) {
       const k = Math.min(1, (ahora - vuelo.t0) / vuelo.dur), e = k * k * (3 - 2 * k);
       camara.position.lerpVectors(vuelo.p0, vuelo.p1, e);
       camara.quaternion.slerpQuaternions(vuelo.q0, vuelo.q1, e);
-      if (vuelo.z0 !== 1) { zoom = vuelo.z0 + (1 - vuelo.z0) * e; camara.zoom = zoom; camara.updateProjectionMatrix(); }
+      if (vuelo.z0 !== vuelo.z1 || vuelo.z0 !== 1) { zoom = vuelo.z0 + (vuelo.z1 - vuelo.z0) * e; camara.zoom = zoom; camara.updateProjectionMatrix(); }
       if (vuelo.sale) ponOpacidad(vuelo.sale, Math.max(0, 1 - k / 0.35));
       ponOpacidad(vuelo.entra, limita((k - 0.5) / 0.5, 0, 1));
       if (k >= 1) {
         if (vuelo.sale) desmonta(vuelo.sale);
-        zoom = 1; camara.zoom = 1; camara.updateProjectionMatrix();
-        actual = { mont: vuelo.entra, zona: vuelo.zona, k: vuelo.k, f: vuelo.f, prof: vuelo.prof };
+        zoom = vuelo.z1; camara.zoom = zoom; camara.updateProjectionMatrix();
+        camara.position.copy(vuelo.p1); camara.quaternion.copy(vuelo.q1);
+        actual = { mont: vuelo.entra, zona: vuelo.zona, k: vuelo.k, f: vuelo.f, prof: vuelo.prof, mira: vuelo.mira };
         vuelo = null;
         encaja();
       }
@@ -522,7 +568,7 @@ export async function iniciaFotos(v) {
       if (Math.abs(o - actual.mont.op) > 0.004) { ponOpacidad(actual.mont, o); v.pide(); }
       if (o <= 0) sal(false);
     }
-    if (vetada && camara.position.distanceTo(vetada.Cw) > 0.4) { vetada = null; sinIman = false; }
+    if (vetada && camara.position.distanceTo(vetada.Cw) > 0.4 * TALLA) { vetada = null; sinIman = false; }
     if ((modoF === "iman" || modoF === "combo") && armado && !actual && !pedido && punteros.size === 0 && v.libre() && ahora - ultimoCambio > 650) {
       armado = false;
       const c = candidata();
@@ -534,10 +580,28 @@ export async function iniciaFotos(v) {
   // Después de pintar: recoloca lo que va pegado a la pantalla (puntos y aro de la lupa).
   function coloca() {
     const w = window.innerWidth, h = window.innerHeight;
+    if (circulos.length) {
+      const tapa = conFlechas() && !actual && !vuelo && !pedido && !v.caminando() && v.libre() && !(v.dentro && v.dentro()) ? v.tapa() : null;
+      const puestos = [];                                // para que dos círculos no salgan uno encima de otro
+      if (tapa !== null) for (const z of v.ZONAS) if (z.boton && !z.boton.hidden && z.punto) { enPantalla.copy(z.punto).project(camara); puestos.push([(enPantalla.x + 1) / 2 * w, (1 - enPantalla.y) / 2 * h]); }
+      for (const c of circulos) {
+        let ver = tapa !== null && c.zona.tapa === tapa && enPantalla.copy(camara.position).sub(c.p).normalize().dot(c.n) > 0.2;
+        if (ver) {
+          enPantalla.copy(c.p).project(camara);
+          ver = enPantalla.z < 1 && Math.abs(enPantalla.x) < 0.95 && Math.abs(enPantalla.y) < 0.95;
+          if (ver) {
+            const x = (enPantalla.x + 1) / 2 * w, y = (1 - enPantalla.y) / 2 * h;
+            ver = !puestos.some((q) => Math.hypot(q[0] - x, q[1] - y) < 30);
+            if (ver) { puestos.push([x, y]); c.b.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)"; }
+          }
+        }
+        if (c.b.hidden === ver) c.b.hidden = !ver;
+      }
+    }
     if (marcas) {
       const tapa = modoF === "puntos" && !v.caminando() ? v.tapa() : null;
       for (const m of marcas) {
-        let ver = tapa !== null && m.zona.tapa === tapa && !(actual && actual.zona === m.zona && actual.k === m.k) && camara.position.distanceTo(m.f.Cw) > 0.05;
+        let ver = tapa !== null && m.zona.tapa === tapa && !(actual && actual.zona === m.zona && actual.k === m.k) && camara.position.distanceTo(m.f.Cw) > 0.05 * TALLA;
         if (ver) {
           enPantalla.copy(m.f.Cw).project(camara);
           ver = enPantalla.z < 1 && Math.abs(enPantalla.x) < 0.97 && Math.abs(enPantalla.y) < 0.97;
@@ -564,9 +628,9 @@ export async function iniciaFotos(v) {
     manda: () => vuelo !== null || (actual !== null && !mandos.enabled),      // la cámara la lleva este módulo
     ocupa: () => actual !== null || vuelo !== null || pedido !== null,
     modo: () => modoF,
-    interno: () => ({ actual, vuelo, lupa, marcas }),            // para pruebas
+    interno: () => ({ actual, vuelo, lupa, marcas, circulos }),            // para pruebas
     // en "saltos" y en la recomendada, tocar el círculo de una zona con fotos lleva directamente a su mejor foto
-    entraZona: (indice) => { if (modoF !== "saltos" && modoF !== "combo") return false; const z = datos.zonas.find((o) => o.indice === indice && o.tapa === v.tapa()); if (!z) return false; vuelaA(z, 0); return true; },
+    entraZona: (indice) => { if (modoF !== "saltos" && modoF !== "combo") return false; const z = datos.zonas.find((o) => o.indice === indice && o.tapa === v.tapa()); if (!z) return false; vuelaA(z, 0, puntoDe(z)); return true; },
     estado: () => ({ modo: modoF, foto: actual ? actual.f.id : null, k: actual ? actual.k : null, zona: actual ? actual.zona.indice : null, zoom, vuelo: !!vuelo, pedido: !!pedido, op: actual ? actual.mont.op : null, fino: actual ? actual.mont.fino : null, lupa: lupa ? { foto: lupa.f ? lupa.f.id : null } : null, texturas: guardadas.size }),
     datos
   };
