@@ -66,6 +66,15 @@ body.caminando #vistas button[data-vista], body.caminando #giro { display: none;
 #velocidad[hidden] { display: none; }
 #velocidad input { width: 140px; height: 32px; margin: 0; accent-color: var(--acento); touch-action: pan-y; }
 #velocidad output { min-width: 7ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--acento); }
+/* mando de dirección de las ruedas: igual que el de velocidad */
+#mandos2 { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#direccion { position: fixed; left: 12px; bottom: 138px; z-index: 11; display: flex; align-items: center; gap: 7px; font-size: 12px; min-height: 32px; padding: 2px 8px 2px 4px; border: 1px solid var(--linea); border-radius: 999px; background: var(--panel); }
+#direccion[hidden] { display: none; }
+#direccion .asa { cursor: grab; padding: 4px 3px; color: var(--tenue, #8a939b); touch-action: none; user-select: none; }
+#direccion input { width: 104px; height: 26px; margin: 0; accent-color: var(--acento); touch-action: pan-y; }
+#direccion output { min-width: 6ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--acento); }
+#direccion button { min-height: 26px; padding: 1px 9px; font-size: 12px; border-radius: 999px; }
+@media (max-width: 560px) { #direccion { left: 8px; top: 96px; bottom: auto; } #direccion input { width: 84px; } }
 @media (orientation: landscape) and (max-height: 520px) {
   /* móvil tumbado: el mando de velocidad va abajo a la izquierda, fuera de la columna de botones */
   #velocidad { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: 12px; }
@@ -110,12 +119,20 @@ body.maniobra #zonas { visibility: hidden; }       /* mientras el coche maniobra
   <button type="button" data-escenario="calle" aria-pressed="false">Calle real</button>
 </div>
 
+<div id="direccion" hidden title="Dirección de las ruedas delanteras">
+  <span class="asa" id="asaDireccion" title="Arrastra para moverlo">⠿</span>
+  <input type="range" id="mandoDireccion" min="-41" max="41" step="1" value="0" aria-label="Dirección de las ruedas">
+  <output id="textoDireccion" for="mandoDireccion">0°</output>
+  <button type="button" id="sueltaDireccion" title="Poner las ruedas rectas">Centrar</button>
+</div>
 <div class="barra" id="abajo">
+  <div id="mandos2">
   <label id="velocidad" hidden>
     <span>Velocidad</span>
     <input type="range" id="mandoVelocidad" min="0" max="200" step="10" value="90">
     <output id="textoVelocidad" for="mandoVelocidad">90 km/h</output>
   </label>
+  </div>
   <div id="vistas">
     <button type="button" data-vista="frontal">Frontal</button>
     <button type="button" data-vista="lateral">Lateral</button>
@@ -136,7 +153,7 @@ body.maniobra #zonas { visibility: hidden; }       /* mientras el coche maniobra
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { SparkRenderer, SplatMesh, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode } from "@sparkjsdev/spark";
+import { SparkRenderer, SplatMesh, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode, dyno } from "@sparkjsdev/spark";
 
 // Ficha del modelo. Las posiciones están en el sistema de las fotos; el visor las gira para que el coche quede derecho.
 const MODELO = {
@@ -449,6 +466,41 @@ function ponVelocidad(v) {
 }
 mandoVelocidad.addEventListener("input", () => ponVelocidad(Number(mandoVelocidad.value)));
 ponVelocidad(kmh);
+// Ruedas (ruedas.js): ruedan con la carretera y las delanteras giran con el mando "Dirección".
+let ruedas = null;
+let dirPuesta = null;                    // dirección elegida con el mando, en grados (+ derecha); null = sin tocar
+// A velocidad de carretera la rueda gira más de un radio de llanta por fotograma y parecería ir despacio o hacia atrás:
+// lo que se ve girar en cada fotograma se limita a este ángulo (radianes). Con ?ruedasreales no se limita, para comparar.
+const TOPE_GIRO_RUEDA = parametros.has("ruedasreales") ? 0 : 0.45;
+const mandoDireccion = document.getElementById("mandoDireccion");
+const textoDireccion = document.getElementById("textoDireccion");
+// El coche se escaneó con las ruedas delanteras un poco giradas: ese ángulo (redondeado) es "sin tocar"
+const gradosEscaneo = () => { if (!ruedas) return 0; const d = ruedas.estado().ruedas.filter((r) => Math.abs(r.escaneo) > 0.01).slice(0, 2); return d.length ? Math.round(d.reduce((s, r) => s + r.escaneo, 0) / d.length) : 0; };
+const textoGrados = (g) => Math.abs(g) + "°" + (g > 0 ? " dcha" : g < 0 ? " izq" : "");
+function ponDireccion(g) {
+  if (g !== null && g === gradosEscaneo() && g !== 0) g = null;  // en ese punto las ruedas quedan tal como se escanearon
+  dirPuesta = g;
+  if (g !== null) mandoDireccion.value = String(g);
+  ponRuedas();
+  if (refs && refs.volante) refs.volante((g || 0) / 41.1);      // las líneas discontinuas de las ruedas (modo medidas) siguen al mando
+}
+function ponRuedas() {
+  if (!ruedas) return;
+  ruedas.revisa();                       // las mallas de "Más detalle" llegan más tarde
+  // sin tocar el mando: en el estudio las ruedas se quedan como se escanearon; en carretera se ponen rectas
+  const g = dirPuesta !== null ? dirPuesta : (ESCENARIOS[escenario].arriba ? 0 : null);
+  ruedas.direccion(g);
+  if (dirPuesta === null) mandoDireccion.value = String(g === null ? gradosEscaneo() : g);
+  textoDireccion.textContent = textoGrados(g === null ? gradosEscaneo() : g);
+}
+mandoDireccion.addEventListener("input", () => ponDireccion(Number(mandoDireccion.value)));
+document.getElementById("sueltaDireccion").addEventListener("click", () => ponDireccion(0));
+{ // el mando de dirección se lleva a donde se quiera, arrastrando de su asa
+  const caja = document.getElementById("direccion"), asa = document.getElementById("asaDireccion"); let d = null;
+  asa.addEventListener("pointerdown", (e) => { const r = caja.getBoundingClientRect(); d = { x: e.clientX - r.left, y: e.clientY - r.top }; asa.setPointerCapture(e.pointerId); e.preventDefault(); });
+  asa.addEventListener("pointermove", (e) => { if (!d) return; const r = caja.getBoundingClientRect(); caja.style.left = Math.max(0, Math.min(innerWidth - r.width, e.clientX - d.x)) + "px"; caja.style.top = Math.max(0, Math.min(innerHeight - r.height, e.clientY - d.y)) + "px"; caja.style.bottom = "auto"; });
+  for (const n of ["pointerup", "pointercancel"]) asa.addEventListener(n, () => { d = null; });
+}
 function ponEscenario() {
   const e = ESCENARIOS[escenario], via3d = !!e.arriba;
   suelo.visible = escenario === "estudio";
@@ -472,6 +524,7 @@ function ponEscenario() {
     escena.fog = null;
   }
   ponFoto(e);
+  ponRuedas();
 }
 function mueveEscenario(dt) {
   // devuelve si el escenario está en movimiento (entonces hay que pintar todos los fotogramas)
@@ -479,6 +532,7 @@ function mueveEscenario(dt) {
   if (!e.arriba) return false;
   const vivo = kmh > 0;
   if (vivo) recorrido += kmh / 3.6 / METROS_POR_UNIDAD * dt;
+  if (vivo && ruedas) ruedas.avanza(kmh / 3.6 * dt, TOPE_GIRO_RUEDA);      // las ruedas giran lo que avanza el coche
   texVia.offset.x = (recorrido / PERIODO) % 1;        // la carretera corre hacia atrás: el frontal del coche mira a +X
   if (!e.farolas) return vivo;
   const total = N_FAROLAS * TRAMO, cerca = { "-1": 1e9, "1": 1e9 };
@@ -1099,20 +1153,41 @@ let refs = null;
 const movil = new THREE.Group(); escena.add(movil); movil.add(grupos.solo, grupos.detalle);
 movil.add(sombra);                                    // la sombra va con el coche
 let sombraPrestada = false;
-function mueveCoche(x, z, giro) {                     // en metros y radianes, respecto a su sitio
+function mueveCoche(x, z, giro, vol) {                     // en metros y radianes, respecto a su sitio
   movil.position.set(x * 0.9, 0, z * 0.9); movil.rotation.y = giro;
   const m = !!(x || z || giro); document.body.classList.toggle("maniobra", m);
   // En el estudio la sombra está pintada en el suelo: mientras el coche se mueve se cambia por una que va debajo de él.
   if (m && !sombraPrestada && suelo.visible && !sombra.visible) { sombraPrestada = true; suelo.material.map = suelo.userData.sin; sombra.visible = true; }
   else if (!m && sombraPrestada) { sombraPrestada = false; suelo.material.map = suelo.userData.con; sombra.visible = false; }
+  if (ruedas) ruedas.sigue(x, z, giro, vol);               // en las maniobras las ruedas ruedan y giran según se mueve el coche
   pide();
 }
+// ---------- Ruedas que ruedan y giran ----------
+// Todo está en ruedas.js. Las medidas de cada rueda son las de ESTE escaneo (medidas sobre los puntos el 25-12-2026), en metros y en
+// el sistema del coche: c = centro, eje = hacia dónde apunta el eje de la rueda. El coche se escaneó con las delanteras giradas
+// unos 4,7° a la derecha y con algo de caída en las traseras; por eso cada rueda lleva su eje y no vale el eje Z para todas.
+const tg = (grados) => Math.tan(grados * Math.PI / 180);
+import("./ruedas.js").then((m) => {
+  ruedas = m.iniciaRuedas({ THREE, dyno, pide, metro: 0.9, aCoche: colocar,
+    mallas: () => [...grupos.solo.children, ...grupos.detalle.children, ...grupoZonas.children],
+    ficha: { largo: 4.52, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, giro: 11.0, ruedaDentro: 41.1, ruedaFuera: 33.3, rueda: 0.632 },
+    ruedas: [
+      { nombre: "delantera derecha", c: [1.496, 0.316, 0.76], eje: [-tg(4.6), tg(0.7), 1], lado: 1, delantera: true },
+      { nombre: "delantera izquierda", c: [1.516, 0.29, -0.77], eje: [-tg(4.89), tg(0.5), 1], lado: -1, delantera: true },
+      { nombre: "trasera derecha", c: [-1.262, 0.311, 0.78], eje: [tg(0.31), tg(3.15), 1], lado: 1, delantera: false },
+      { nombre: "trasera izquierda", c: [-1.282, 0.271, -0.735], eje: [tg(0.58), -tg(0.34), 1], lado: -1, delantera: false }
+    ] });
+  window.__visor.ruedas = ruedas;
+  document.getElementById("direccion").hidden = false;
+  ponRuedas();
+}).catch((err) => console.warn("Sin ruedas que giran:", err));
+
 import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, camara, mandos, lienzo, pide, MOVIL, metro: 0.9, botones: document.getElementById("vistas"),
-  libre: () => !caminando && !anim, enZona: () => !!zona, mueve: mueveCoche,
+  libre: () => !caminando && !anim, caminando: () => caminando, enZona: () => !!zona, mueve: mueveCoche, ySuelo: 0.012 / 0.9, cenital: { url: "cenital.png", margen: 0.15 },
   amplia: (r) => { if (!zona) cajaActiva = r ? CAJA.clone().expandByVector(new THREE.Vector3(r * 0.9, 0, r * 0.9)) : CAJA; },     // durante una maniobra el punto que se mira puede salir del coche
   objeto: { nombre: "BMW Serie 3 (E90, 2005-2008)", tipo: "coche", largo: 4.52, ancho: 1.817, alto: 1.421,
     ficha: { largo: 4.52, ancho: 1.817, anchoEspejos: 2.013, alto: 1.421, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, libre: 0.142, maletero: 460, giro: 11.0, giroMedido: "10,45 m izq. / 10,75 m der.", ruedaDentro: 41.1, ruedaFuera: 33.3, volante: 2.9, frenada: "36 m", rueda: 0.632, neumatico: "205/55 R16",
-      altoCapo: 0.85, sueloMaletero: 0.5, fondoMaletero: 1.0, altoMaletero: 0.5, repuesto: { hay: false, texto: "no lleva. De serie monta neumáticos que ruedan pinchados (runflat)." },
+      altoCapo: 0.85, sueloMaletero: 0.5, fondoMaletero: 1.0, altoMaletero: 0.5, anchoMaletero: 0.92,      /* hueco del maletero como una caja: fondo y alto aproximados; el ancho sale de repartir sus 460 litros */ repuesto: { hay: false, texto: "no lleva. De serie monta neumáticos que ruedan pinchados (runflat)." },
       nota: "Medidas de la ficha del E90 berlina; el 3D está puesto a esa escala. Diámetro de giro de catálogo (no dice si entre bordillos o entre paredes); ángulos de rueda del manual de formación de BMW; giro y frenada medidos por el club alemán ADAC en un 318d de 2008." } }
 })).then((r) => { refs = r; window.__visor.refs = r; }).catch((err) => console.warn("Sin referencias de tamaño:", err));
 

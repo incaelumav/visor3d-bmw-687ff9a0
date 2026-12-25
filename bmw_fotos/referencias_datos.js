@@ -36,17 +36,29 @@ export const COSAS = [
   { id: "bolso_asiento", cat: "maletas", nombre: "Mochila bajo el asiento", medida: "40 × 30 × 20 cm", forma: "mochila", opt: { alto: 0.4, ancho: 0.3, fondo: 0.2 }, nota: "El bulto gratis de Ryanair, Vueling y Jet2 (Iberia y Air Europa: 40 × 30 × 15)." },
   { id: "maleta_cabina", cat: "maletas", nombre: "Maleta de cabina", medida: "55 × 40 × 20 cm", forma: "maleta", opt: { alto: 0.55, ancho: 0.4, fondo: 0.2, ruedas: true, asa: 0.45, color: "#4c6a8a" }, nota: "Máximo de Ryanair y Vueling (10 kg); cabe en casi todas las aerolíneas (Iberia admite 56 × 40 × 25)." },
   { id: "maleta_mediana", cat: "maletas", nombre: "Maleta mediana facturada", medida: "67 × 45 × 26 cm", forma: "maleta", opt: { alto: 0.67, ancho: 0.45, fondo: 0.26, ruedas: true, asa: 0.38, color: "#7a5a8a" }, nota: "Talla M habitual, 65-70 litros (cifra típica: las aerolíneas no fijan la medida, sí el peso: 20-23 kg)." },
+  { id: "maleta_medida", cat: "maletas", nombre: "Maleta a medida", medida: "pon tú las medidas", forma: "maleta", aMedida: true, opt: { alto: 0.65, ancho: 0.42, fondo: 0.26, ruedas: true, asa: 0.3, color: "#4c7a6a" }, nota: "Escribe el ancho, el fondo y el alto de tu maleta; debajo sale cuántos litros hace." },
   { id: "maleta_grande", cat: "maletas", nombre: "Maleta grande facturada", medida: "77 × 50 × 31 cm", forma: "maleta", opt: { alto: 0.77, ancho: 0.5, fondo: 0.31, ruedas: true, asa: 0.32, color: "#8a5a4c" }, nota: "Unos 100 litros: el límite de 158 cm de suma de Vueling, Iberia y Air Europa." },
   // Bebé y niños en el coche
   { id: "portabebe", cat: "bebe", nombre: "Silla de bebé (huevo)", medida: "44 × 72 × 57 cm", forma: "portabebe", opt: { ancho: 0.44, fondo: 0.72, alto: 0.57 }, nota: "Maxi-Cosi CabrioFix i-Size (medidas de tienda)." },
   { id: "silla_infantil", cat: "bebe", nombre: "Silla infantil 100-150 cm", medida: "50 × 39 × 70 cm", forma: "sillaInfantil", opt: { ancho: 0.505, fondo: 0.39, alto: 0.7 }, nota: "Cybex Solution T i-Fix: 50,5 de ancho, 39 de fondo y de 62,5 a 80 de alto según el reposacabezas." },
   { id: "carrito", cat: "bebe", nombre: "Carrito de bebé", medida: "60 × 93 × 105 cm", forma: "carrito", opt: { ancho: 0.6, fondo: 0.93, alto: 1.05 }, nota: "Bugaboo Fox 5 desplegado." },
-  { id: "carrito_plegado", cat: "bebe", nombre: "Carrito plegado", medida: "60 × 44 × 90 cm", forma: "mueble", opt: { ancho: 0.6, fondo: 0.44, alto: 0.9 }, nota: "Bugaboo Fox 5 plegado de pie (en dos piezas: 89 × 53 × 34). Un YOYO plegado: 52 × 44 × 18." },
   // Calle
   { id: "plaza", cat: "calle", nombre: "Plaza de aparcamiento", medida: "2,50 × 4,50 m", forma: "plaza", suelo: true, opt: { ancho: 2.5, fondo: 4.5 }, nota: "Plaza de garaje para coche mediano (Plan General de Madrid). En la calle, en batería, el mínimo es 2,40 × 4,50." },
   { id: "plaza_grande", cat: "calle", nombre: "Plaza grande", medida: "2,50 × 5,00 m", forma: "plaza", suelo: true, opt: { ancho: 2.5, fondo: 5.0 }, nota: "Plaza de garaje para coche grande (Plan General de Madrid)." },
   { id: "plaza_linea", cat: "calle", nombre: "Plaza en línea", medida: "2,20 × 5,00 m", forma: "plaza", suelo: true, opt: { ancho: 2.2, fondo: 5.0 }, nota: "Aparcamiento en línea en la calle (mínimo habitual 2,20 × 4,50)." },
   { id: "plaza_pmr", cat: "calle", nombre: "Plaza movilidad reducida", medida: "2,20 + 1,50 × 5,00 m", forma: "plaza", suelo: true, opt: { ancho: 2.2, fondo: 5.0, pasillo: 1.5 }, nota: "Orden TMA/851/2021: 5,00 × 2,20 m más una franja lateral de 1,50 m." },
+  // Vehículos grandes y motos: medidas típicas de cada clase (no de un modelo concreto) y máximos legales de ancho y largo
+  { id: "scooter", cat: "vehiculos", nombre: "Scooter 125", medida: "1,94 × 0,74 × 1,11 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "scooter", largo: 1.94, ancho: 0.74, alto: 1.11, color: "#c9ced3" } },
+  { id: "moto", cat: "vehiculos", nombre: "Moto media", medida: "2,09 × 0,78 × 1,10 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "moto", largo: 2.09, ancho: 0.78, alto: 1.1, color: "#2f5f8f" } },
+  { id: "furgoneta", cat: "vehiculos", nombre: "Furgoneta pequeña", medida: "4,40 × 1,85 × 1,80 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "furgoneta", largo: 4.4, ancho: 1.85, alto: 1.8, rueda: 0.65, color: "#e4e7ea" } },
+  { id: "furgon", cat: "vehiculos", nombre: "Furgón de reparto", medida: "5,93 × 2,02 × 2,62 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "furgoneta", largo: 5.93, ancho: 2.02, alto: 2.62, rueda: 0.7, color: "#e4e7ea" } },
+  { id: "autobus", cat: "vehiculos", nombre: "Autobús urbano", medida: "12,00 × 2,55 × 3,00 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "autobus", largo: 12, ancho: 2.55, alto: 3.0, rueda: 0.96, color: "#c8372d" } },
+  { id: "camion", cat: "vehiculos", nombre: "Camión de reparto", medida: "8,00 × 2,50 × 3,50 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "camion", largo: 8, ancho: 2.5, alto: 3.5, rueda: 0.9, color: "#3a6ea5" } },
+  { id: "trailer", cat: "vehiculos", nombre: "Tráiler", medida: "16,50 × 2,55 × 4,00 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "trailer", largo: 16.5, ancho: 2.55, alto: 4.0, rueda: 1.0, color: "#b23a32" } },
+  // Contenedores marítimos ISO: medidas de fuera, de dentro y de la puerta (las de la norma; cada fabricante varía unos milímetros)
+  { id: "cont20", cat: "vehiculos", nombre: "Contenedor 20 pies", medida: "6,06 × 2,44 × 2,59 m", forma: "contenedorISO", vehiculo: true, contenedor: true, opt: { largo: 6.058, ancho: 2.438, alto: 2.591, dentro: [5.898, 2.352, 2.393], puerta: [2.34, 2.28], color: "#2f6f9f" } },
+  { id: "cont40", cat: "vehiculos", nombre: "Contenedor 40 pies", medida: "12,19 × 2,44 × 2,59 m", forma: "contenedorISO", vehiculo: true, contenedor: true, opt: { largo: 12.192, ancho: 2.438, alto: 2.591, dentro: [12.032, 2.352, 2.393], puerta: [2.34, 2.28], color: "#a8452f" } },
+  { id: "cont40hc", cat: "vehiculos", nombre: "Contenedor 40 pies alto", medida: "12,19 × 2,44 × 2,90 m", forma: "contenedorISO", vehiculo: true, contenedor: true, opt: { largo: 12.192, ancho: 2.438, alto: 2.896, dentro: [12.032, 2.352, 2.698], puerta: [2.34, 2.585], color: "#3f7d4e" } },
   { id: "buzon", cat: "calle", nombre: "Buzón de Correos", medida: "1,63 m de alto", forma: "buzon", opt: { ancho: 0.5, alto: 1.63 }, nota: "Buzón amarillo de columna: 163 cm de alto y 50 de diámetro (pliego de Correos de 2019)." },
   { id: "banco", cat: "calle", nombre: "Banco de calle", medida: "1,80 m de largo", forma: "banco", opt: { ancho: 1.8, fondo: 0.72, alto: 0.835 }, nota: "Banco de listones tipo NeoBarcino: 180 × 72 × 83,5 cm, asiento a unos 45 cm." },
   { id: "papelera", cat: "calle", nombre: "Papelera", medida: "1,05 m de alto", forma: "papelera", opt: { ancho: 0.36, alto: 1.05 }, nota: "Papelera urbana de poste: boca entre 70 y 90 cm (Orden TMA)." },
@@ -67,7 +79,13 @@ export const COSAS = [
   { id: "balon", cat: "varios", nombre: "Balón de playa", medida: "40 cm", forma: "balon", opt: { alto: 0.4 }, nota: "El de 51 cm de etiqueta mide unos 40 hinchado." },
   { id: "sombrilla", cat: "varios", nombre: "Sombrilla", medida: "1,60 m de ancho, 1,95 de alto", forma: "sombrilla", opt: { alto: 1.95, ancho: 1.6 }, nota: "Sombrilla de playa de 160 cm de diámetro (Decathlon); la altura es una cifra típica." },
   // A medida
-  { id: "mueble", cat: "medida", nombre: "Mueble o bulto a medida", medida: "pon tú las medidas", forma: "mueble", aMedida: true, opt: { ancho: 0.8, fondo: 0.4, alto: 0.9 } },
+  { id: "mueble", cat: "medida", nombre: "Bulto a medida", medida: "caja, cuña, cilindro…", forma: "mueble", aMedida: true, opt: { ancho: 0.8, fondo: 0.4, alto: 0.9 } },
+  { id: "techo", cat: "medida", nombre: "Techo plano", medida: "4 × 4 m, a 2,5 m", forma: "mueble", aMedida: true, alza: 2.5, opt: { ancho: 4, fondo: 4, alto: 0.15, color: "#aab2b9", macizo: true } },
+  { id: "tejado", cat: "medida", nombre: "Tejado a dos aguas", medida: "4 × 4 m, sube 1,2 m", forma: "mueble", aMedida: true, alza: 2.5, opt: { ancho: 4, fondo: 4, alto: 1.2, figura: "tejado", color: "#b5654a", macizo: true, textura: "clay_roof_tiles" } },
+  { id: "pared", cat: "medida", nombre: "Pared", medida: "3 m × 15 cm × 2,5 m", forma: "mueble", aMedida: true, opt: { ancho: 3, fondo: 0.15, alto: 2.5, color: "#9aa3ab", macizo: true } },
+  { id: "bordillo", cat: "medida", nombre: "Bordillo", medida: "3 m × 15 × 14 cm", forma: "mueble", aMedida: true, opt: { ancho: 3, fondo: 0.15, alto: 0.14, color: "#8d949a", macizo: true } },
+  { id: "rampa", cat: "medida", nombre: "Rampa", medida: "2,5 × 4 m, sube 64 cm", forma: "mueble", aMedida: true, opt: { ancho: 2.5, fondo: 4, alto: 0.64, figura: "cuna", color: "#7b848c", macizo: true } },
+  { id: "columna", cat: "medida", nombre: "Columna", medida: "40 cm × 2,5 m", forma: "mueble", aMedida: true, opt: { ancho: 0.4, fondo: 0.4, alto: 2.5, figura: "cilindro", color: "#9aa3ab", macizo: true } },
 ];
 
 // Coches de comparación: los cinco modelos que más circulan en España (estudios de CARFAX de 2024 a 2026 sobre el parque; la DGT no publica
@@ -110,4 +128,6 @@ export const COCHES = [
     repuesto: { dibuja: true, opcional: true, y: 0.37, texto: "de serie lleva kit antipinchazos; la de emergencia es opción (104 €), bajo el piso del maletero." }, nota: "León IV. Silueta: la del León anterior ajustada a sus medidas." },
   { id: "renault_clio_hoy", nombre: "Renault Clio actual", largo: 4.116, ancho: 1.768, anchoEspejos: 2.006, alto: 1.451, batalla: 2.591, viaDel: 1.503, viaTras: 1.503, volDel: 0.859, rueda: 0.64, libre: 0.142, neumatico: "195/60 R16", maletero: 309, perfil: sube(P_CLIO, 1.451), color: "#c9b9b4",
     repuesto: { dibuja: true, opcional: true, y: 0.37, texto: "de serie lleva kit antipinchazos; la rueda normal es opción (200 €)." }, nota: "Clio VI (2026). Silueta: la del Clio IV ajustada a sus medidas." },
+  { id: "coche_medida", nombre: "Coche a medida", puesto: 99, aMedida: true, largo: 4.3, ancho: 1.8, alto: 1.48, batalla: 2.62, viaDel: 1.54, viaTras: 1.54, volDel: 0.86, rueda: 0.63, maletero: 0, perfil: P_GOLF, color: "#d7b46a",
+    nota: "Un compacto corriente de partida: ponle tú el largo, el ancho, el alto y la batalla." },
 ];

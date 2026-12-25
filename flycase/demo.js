@@ -53,7 +53,17 @@ export function iniciaDemo(v) {
     const zona = (trozo) => { const z = V().ZONAS.find((q) => q.nombre && q.nombre.includes(trozo) && !q.oculta) || null; if (z) V().entraEnZona(z); return z; };
     const zonaFotos = (trozo) => { const f = V().fotos; return f ? f.datos.zonas.find((q) => q.nombre && q.nombre.includes(trozo) && (!v.tapa || !q.tapa || q.tapa === v.tapa())) : null; };
     const libre = async () => { if (!document.getElementById("volver").hidden) { pulsa("#volver"); await espera(1.6); } };
-    return { espera, mira, orbita, pulsa, dice, zona, zonaFotos, libre, refs: () => V().refs, fotos: () => V().fotos };
+    // Lleva una figura a otro sitio (y la gira) poco a poco, como si se arrastrase con el dedo
+    const arrastra = (c, x, z, giro, seg) => new Promise((ok, mal) => {
+      const x0 = c.x, z0 = c.z, g0 = c.giro, t0 = performance.now();
+      (function paso() {
+        if (t !== turno) return mal(new Parada());
+        let u = Math.min(1, (performance.now() - t0) / (seg * 1000)); u = u * u * (3 - 2 * u);
+        c.x = x0 + (x - x0) * u; c.z = z0 + (z - z0) * u; c.giro = g0 + (giro - g0) * u; V().refs.situa(c); pide(3);
+        if (u >= 1) ok(); else requestAnimationFrame(paso);
+      })();
+    });
+    return { espera, mira, orbita, pulsa, dice, zona, zonaFotos, libre, arrastra, refs: () => V().refs, fotos: () => V().fotos };
   }
 
   // ---------- Guion del coche ----------
@@ -66,10 +76,22 @@ export function iniciaDemo(v) {
       f.cierraBurbuja(true); f.ponModo("no"); await d.espera(1); await d.libre();
     }],
     ["Modo medidas", "Largo, ancho, alto, batalla, vías y voladizos, con la ficha del coche", async (d) => { await d.mira(90, 8, 1.35, 2); d.refs().medidas(true); const fi = document.getElementById("refFicha"); if (fi && innerWidth >= 700) fi.classList.remove("plegada"); await d.espera(5); await d.mira(60, 55, 1.6, 2.5); await d.espera(4); }],
-    ["Círculo de giro", "11 m de diámetro: lo que necesita para dar la vuelta, con las ruedas a tope", async (d) => { d.refs().maniobra("giro"); await d.espera(0.2); await d.mira(-60, 60, 4.7, 2.5, 0.2, [-1.7, 4.5]); await d.espera(12.5); }],
-    ["Aparcar en línea", "Sale del hueco y vuelve a entrar marcha atrás, entre un Golf y un Ibiza a escala", async (d) => { const fi = document.getElementById("refFicha"); if (fi) fi.classList.add("plegada"); d.refs().maniobra("linea"); await d.espera(0.2); await d.mira(-115, 40, 3.1, 2.5, 0.2, [1.5, -0.6]); await d.espera(15.5); d.refs().medidas(false); await d.espera(0.6); }],
+    ["Círculo de giro", "11 m de diámetro: lo que necesita para dar la vuelta, con las ruedas a tope", async (d) => { d.refs().medidas(false); d.refs().maniobra("giro"); await d.espera(0.2); await d.mira(-60, 60, 4.7, 2.5, 0.2, [-1.7, 4.5]); await d.espera(12.5); }],
+    ["¿Doy la vuelta en una calle de dos carriles?", "6 m entre bordillos, con edificios y mobiliario de calle a escala", async (d) => {
+      const fi = document.getElementById("refFicha"); if (fi) fi.classList.add("plegada"); const r = d.refs(); r.maniobra("calle", 6); d.dice("¿Doy la vuelta en una calle de dos carriles?", r.infoCalle().split(". ")[0]);
+      await d.espera(0.2); await d.mira(-70, 52, 5.3, 2.5, 0.1, [0.5, -1.5]); await d.espera(Math.max(3, r.duraManiobra() - 2.2));
+    }],
+    ["¿Y en una de cuatro carriles?", "12 m entre bordillos", async (d) => {
+      const r = d.refs(); r.maniobra("calle", 12); d.dice("¿Y en una de cuatro carriles?", r.infoCalle().split(". ")[0]); await d.mira(-70, 58, 5.5, 2, 0.1, [0.5, -4.5]); await d.espera(Math.max(3, r.duraManiobra() - 1.6));
+    }],
+    ["Aparcar en línea", "Sale del hueco y vuelve a entrar marcha atrás, entre un Golf y un Ibiza a escala", async (d) => { const fi = document.getElementById("refFicha"); if (fi) fi.classList.add("plegada"); d.refs().maniobra("linea"); await d.espera(0.2); await d.mira(-115, 40, 3.1, 2.5, 0.2, [1.5, -0.6]); await d.espera(15.5); d.refs().quitaManiobra(); d.refs().medidas(false); await d.espera(0.6); }],
     ["Referencias de tamaño", "Hombre y mujer de estatura media en España, un niño de 6 años y un labrador", async (d) => {
       const r = d.refs(); await d.mira(105, 9, 1.65, 2, 0.55); for (const id of ["hombre", "mujer", "nino6", "perro_labrador"]) { r.pon(id); await d.espera(1.3); } r.elige(null); await d.orbita(-65, 6); await d.espera(1);
+    }],
+    ["Las figuras se mueven y se giran", "Se arrastran con el dedo por la cuadrícula del suelo; el punto de su aro las gira", async (d) => {
+      const r = d.refs(), h = r.cosas[0], n = r.cosas[2]; if (!h || !n) return; const s = h.z >= 0 ? 1 : -1;
+      r.elige(n); await d.espera(0.8); await d.arrastra(n, n.x + 1.3, n.z + s * 1.2, n.giro, 2.6); await d.arrastra(n, n.x, n.z, n.giro + Math.PI, 2.2);
+      r.elige(h); await d.espera(0.6); await d.arrastra(h, h.x - 0.5, h.z + s * 0.7, h.giro - Math.PI / 2, 3); r.elige(null); await d.espera(1);
     }],
     ["Maletas en el maletero", "De cabina y grande facturada: se llevan con un botón y se ven a través de la chapa", async (d) => {
       const r = d.refs(); const a = r.pon("maleta_grande"), b = r.pon("maleta_cabina"); await d.espera(1.5); r.lleva(a, "maletero"); r.lleva(b, "maletero"); a.z = -0.27; b.z = 0.33; r.situa(a); r.situa(b); r.elige(null);
@@ -100,7 +122,15 @@ export function iniciaDemo(v) {
     ["Modo medidas", "Largo, ancho y alto, con cuadrícula de 10 cm en el suelo", async (d) => { d.refs().medidas(true); await d.mira(60, 18, 2.4, 2.5); await d.espera(4.5); await d.mira(60, 60, 2.6, 2.5); await d.espera(3); d.refs().medidas(false); }],
     ["Referencias de tamaño", "Hombre de estatura media en España, niño de 6 años, labrador y maleta de cabina", async (d) => {
       const r = d.refs(); await d.mira(125, 22, 4.3, 2, 1.2, [-0.1, 0.4]); for (const id of ["hombre", "nino6", "perro_labrador", "maleta_cabina"]) { r.pon(id); await d.espera(1.3); } r.elige(null); await d.mira(60, 26, 4.0, 3.5, 1.2, [-0.1, 0.4]); await d.orbita(45, 6); await d.espera(1);
-      const m = r.cosas[3]; if (m) { r.lleva(m, "techo"); await d.espera(3); } while (r.cosas.length) r.quita(r.cosas[0]);
+      const m = r.cosas[3]; if (m) { r.lleva(m, "techo"); await d.espera(3); }
+    }],
+    ["Las figuras se mueven y se giran", "Se arrastran con el dedo por la cuadrícula del suelo; el punto de su aro las gira", async (d) => {
+      const r = d.refs(), h = r.cosas[0], n = r.cosas[1]; if (!h || !n) return; const s = h.z >= 0 ? 1 : -1;
+      r.elige(n); await d.espera(0.8); await d.arrastra(n, n.x - 0.5, n.z + s * 0.7, n.giro, 2.4); await d.arrastra(n, n.x, n.z, n.giro + Math.PI, 2.2);
+      r.elige(h); await d.espera(0.6); await d.arrastra(h, h.x + 0.5, h.z + s * 0.6, h.giro - Math.PI / 2, 2.8); r.elige(null); await d.espera(1); while (r.cosas.length) r.quita(r.cosas[0]);
+    }],
+    ["Mobiliario de calle a escala", "Buzón de Correos, papelera, banco y bicicleta: en la pestaña Calle de Referencias", async (d) => {
+      const r = d.refs(); await d.mira(70, 20, 4.6, 2, 1.2, [-0.1, 0.5]); for (const id of ["buzon", "papelera", "banco", "bici"]) { r.pon(id); await d.espera(1.2); } r.elige(null); await d.orbita(50, 6); await d.espera(1); while (r.cosas.length) r.quita(r.cosas[0]);
     }],
     ["Al lado de un coche", "Un Seat Ibiza a escala, para hacerse una idea del tamaño", async (d) => { await d.mira(40, 20, 3, 1.5); const r = d.refs(), c = r.pon("seat_ibiza"); r.elige(null); await d.mira(25, 30, 7.2, 3, 1.0, [-0.8, 0.9]); await d.orbita(-70, 7); r.quita(c); }],
     ["Fin de la demostración", "Todo esto se maneja en directo, también en el móvil", async (d) => { await d.mira(35, 16, 2.4, 2.5); await d.espera(2.5); }],
@@ -125,7 +155,7 @@ export function iniciaDemo(v) {
   }
   function limpia() {                                // deja el visor como estaba
     vivo = false; cartel.hidden = true; boton.setAttribute("aria-pressed", "false"); document.body.classList.remove("demo");
-    const w = V(), r = w.refs, f = w.fotos; try { if (f) { f.cierraBurbuja(true); if (f.modo() !== "no") f.ponModo("no"); } if (r) { r.medidas(false); r.quitaManiobra(); while (r.cosas.length) r.quita(r.cosas[0]); } } catch (e) { console.warn(e); }
+    const w = V(), r = w.refs, f = w.fotos; try { if (f) { f.cierraBurbuja(true); if (f.modo() !== "no") f.ponModo("no"); } if (r) { r.medidas(false); r.quitaManiobra(); while (r.cosas.length) r.quita(r.cosas[0]); r.abre(false); if (r.abreMan) r.abreMan(false); if (r.ponCuadricula) r.ponCuadricula(false, false); } } catch (e) { console.warn(e); }
     pide();
   }
   function para() { turno++; limpia(); }

@@ -1223,7 +1223,7 @@ for (const tipo of ["pointerdown", "pointerup", "wheel", "keydown"]) window.addE
 // Todo está en referencias.js (lo comparte con el coche) y sus medidas en referencias_datos.js. La escena del flycase ya va en metros.
 let refs = null;
 import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, camara, mandos, lienzo, pide, MOVIL, metro: 1, botones: document.getElementById("vistas"),
-  libre: () => !caminando, enZona: () => !!zona,
+  libre: () => !caminando, caminando: () => caminando, enZona: () => !!zona, ySuelo: 0.004, cenital: { url: "cenital.png", margen: 0.08 },
   objeto: { nombre: "Flycase", tipo: "caja", largo: MODELO.largo, ancho: MODELO.ancho, alto: MODELO.alto,
     ficha: { nota: "Medidas sacadas del 3D suponiendo que la caja mide 1,20 m de largo: falta medirla de verdad para ajustar la escala." } }
 })).then((r) => { refs = r; window.__visor.refs = r; }).catch((err) => console.warn("Sin referencias de tamaño:", err));
