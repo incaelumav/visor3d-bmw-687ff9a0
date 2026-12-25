@@ -1809,7 +1809,8 @@ export async function iniciaReferencias(v) {
         guardaMems(); pintaRastros(); pista(veredicto.texto); pintaBotonesMan(); return;
       }
       if (salen[0].yaEsta) { veredicto = { ok: true, texto: "El coche ya está en la plaza." }; guardaMems(); pintaRastros(); pista(veredicto.texto); pintaBotonesMan(); return; }
-      const como = (r) => (r.corta ? "la más corta" : (r.puntos[r.puntos.length - 1].marcha || 1) < 0 ? "entrando marcha atrás" : "entrando de frente"), hechas = [];
+      const como0 = (r) => (r.corta ? "la más corta" : (r.puntos[r.puntos.length - 1].marcha || 1) < 0 ? "entrando marcha atrás" : "entrando de frente"), hechas = [];
+      const como = (r) => como0(r) + (r !== salen[0] && !r.corta && como0(r) === como0(salen[0]) ? " y quedando mirando al otro lado" : "");
       for (const r of salen) { if (r.yaEsta) continue; const pts = r.pts || aPts(r);
         hechas.push([r, anotaMem(pts, { nombre: (hechas.length ? "Otra manera: " : "La mejor: ") + como(r), calc: true, ve: !hechas.length, maniobras: r.maniobras, largo: r.largo, toques: 0, holgura: isFinite(r.holguraMin) ? r.holguraMin : null })]); }
       const [r0, m0] = hechas[0], dato = (r) => r.maniobras + (r.maniobras === 1 ? " maniobra" : " maniobras") + ", " + num(r.largo, 1) + " m";
@@ -2487,13 +2488,21 @@ body.refConduce #refHerr, body.refConduce #refFila { display: none; }
 .refV p.vered { margin: 6px 0; padding: 7px 9px; border-radius: 9px; font-size: 12.5px; line-height: 1.35; } .refV p.vered.si { background: rgba(79, 208, 138, 0.14); border: 1px solid rgba(79, 208, 138, 0.6); } .refV p.vered.no { background: rgba(255, 99, 99, 0.12); border: 1px solid rgba(255, 99, 99, 0.6); }
 @media (pointer: coarse), (max-width: 700px) { #refFila { bottom: max(208px, calc(var(--refHoja, 0px) + 100px)); } #refHerr { top: 140px; } }
 ` }));
+  function desplazaVista(dx, dz) {                                    // mueve por el suelo el punto que se mira y la cámara con él (unidades del modelo)
+    mandos.target.x += dx; mandos.target.z += dz; camara.position.x += dx; camara.position.z += dz;
+    const lejos = Math.hypot(mandos.target.x, mandos.target.z) / M + 4; if (lejos > alcanceMan) { alcanceMan = lejos; if (v.amplia) v.amplia(alcanceMan); }
+    mandos.update(); pide();
+  }
+  // En el móvil, dentro de Simulación: un dedo en la mitad izquierda desplaza la vista y en la derecha la gira (dos dedos siguen acercando).
+  if (MOVIL && mandos.touches && THREE.TOUCH) window.addEventListener("pointerdown", (e) => { if (e.pointerType !== "touch" || e.target !== lienzo) return; const sim = document.body.classList.contains("refSim");
+    mandos.touches.ONE = sim && e.clientX < innerWidth / 2 ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE; if (sim && alcanceMan < 14) { alcanceMan = 14; if (v.amplia) v.amplia(alcanceMan); } }, true);
   // ---------- Simulación: lo de montar, medir, conducir y el móvil va dentro; fuera queda el visor de siempre ----------
   const botonSim = Object.assign(document.createElement("button"), { type: "button", id: "refSim", textContent: "Simulación", title: "Montar un sitio (paredes, plazas, vehículos, personas…), conducir el coche y calcular si cabe" });
   const botonSale = Object.assign(document.createElement("button"), { type: "button", id: "refSimSale", textContent: "‹ Salir", title: "Volver al visor; lo montado se queda en la escena" });
   v.botones.append(botonSim); v.botones.prepend(botonSale);
   function simulacion(si) {
     if (si === document.body.classList.contains("refSim")) return; document.body.classList.toggle("refSim", si);
-    if (si) { cuadriculaPrimeraVez(); pista(MOVIL ? "Simulación: mantén el dedo en el suelo (o toca «+») para añadir cosas ahí." : "Simulación: clic derecho en el suelo para añadir cosas ahí mismo; sobre una pieza, para cambiarla."); }
+    if (si) { cuadriculaPrimeraVez(); pista(MOVIL ? "Simulación: un dedo a la izquierda desplaza, a la derecha gira. Mantén el dedo (o toca «+») para añadir." : "Simulación: clic derecho en el suelo para añadir cosas ahí mismo; sobre una pieza, para cambiarla."); }
     else { cierraRuleta(); dejaHerr(true); fila = null; pintaBarraFila(); if (!panel.hidden) abre(false); if (!panelEd.hidden) abreEd(false); if (botonMan && botonMan.getAttribute("aria-pressed") === "true") abreMan(false); elige(null); }
     pide();
   }
@@ -2517,5 +2526,5 @@ body.refSim #vistas > :not(#refBoton, #refMedidas, #refCuadricula, #refEdicion, 
   const pre = new URLSearchParams(location.search).get("ref");     // ?ref=hombre,mujer,maleta_cabina pone esas referencias al cargar
   if (pre != null) { abre(true); for (const id of pre.split(",")) if (id) pon(id); }
   cocheListo = true;
-  return { simulacion, abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
+  return { simulacion, desplazaVista, deshace, duplica: (c) => copiaDe(c, 0.6, 0.6), abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
 }

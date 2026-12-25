@@ -10,41 +10,62 @@
 :root { --fondo: #1b1f23; --panel: #23282d; --linea: rgba(214, 222, 228, 0.22); --texto: #e9eef2; --tenue: #9aa7b1; --acento: #ffb224; --agua: #3fd6d0; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
-body { height: 100dvh; display: grid; grid-template: "cab" auto "plano" minmax(0, 1fr) "abajo" auto / minmax(0, 1fr); }
+body { height: 100dvh; display: grid; grid-template: "cab" auto "zona" minmax(0, 1fr) / minmax(0, 1fr); }
 [hidden] { display: none !important; }
-header { grid-area: cab; display: flex; align-items: center; gap: 10px; padding: max(8px, env(safe-area-inset-top)) 14px 8px; }
-h1 { font-size: 18px; font-weight: 600; margin: 0; }
+header { grid-area: cab; display: flex; align-items: center; gap: 10px; padding: max(5px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 5px max(12px, env(safe-area-inset-left)); z-index: 4; }
+h1 { font-size: 16px; font-weight: 600; margin: 0; }
 #nombre { flex: 1; min-width: 0; font-size: 13px; color: var(--tenue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-button { font: 500 15px system-ui, sans-serif; color: var(--texto); background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 8px 10px; min-height: 46px; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button { font: 500 15px system-ui, sans-serif; color: var(--texto); background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 8px 10px; min-height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 button:disabled { opacity: 0.4; }
 button:active:not(:disabled) { background: #2d343a; }
 button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); }
-#estado { min-height: 30px; font-size: 13px; color: var(--tenue); border-radius: 999px; padding: 4px 11px; white-space: nowrap; max-width: 62vw; overflow: hidden; text-overflow: ellipsis; }
+#estado { min-height: 28px; font-size: 12.5px; color: var(--tenue); border-radius: 999px; padding: 3px 11px; white-space: nowrap; max-width: 62vw; overflow: hidden; text-overflow: ellipsis; }
 #estado.si { color: var(--agua); border-color: var(--agua); }
-#plano { grid-area: plano; position: relative; min-height: 0; border-top: 1px solid var(--linea); border-bottom: 1px solid var(--linea); overflow: hidden; }
+/* Toda la pantalla es el mando: la mitad izquierda desplaza la vista y la derecha la gira */
+#toque { grid-area: zona; position: relative; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; touch-action: none; border-top: 1px solid var(--linea); }
+#toque .mitad { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: rgba(154, 167, 177, 0.5); font-size: 13px; pointer-events: none; padding-bottom: 8vh; }
+#toque .mitad svg { width: 46px; height: 46px; opacity: 0.55; }
+#toque .mitad.izq { border-right: 1px dashed rgba(214, 222, 228, 0.16); }
+#toque .mitad.viva { color: var(--acento); background: rgba(255, 178, 36, 0.05); } #toque .mitad.viva svg { opacity: 1; }
+#toque .mitad small { font-size: 11px; opacity: 0.8; }
+/* El plano: pequeño y a la vista; al tocarlo se agranda y entonces se trabaja dentro de él */
+#plano { position: fixed; z-index: 2; left: calc(50% - min(19vw, 115px)); top: calc(100% - min(30vh, 150px) - max(10px, env(safe-area-inset-bottom))); width: min(38vw, 230px); height: min(30vh, 150px); border: 1px solid var(--linea); border-radius: 12px; overflow: hidden; background: rgba(27, 31, 35, 0.94); transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease; }
 #plano canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-#elegida { position: absolute; left: 10px; right: 96px; top: 8px; font-size: 13px; color: var(--tenue); pointer-events: none; }
-#bEncuadra { position: absolute; right: 8px; top: 6px; min-height: 30px; padding: 3px 10px; font-size: 13px; border-radius: 999px; background: rgba(35, 40, 45, 0.9); }
-#aviso { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(27, 31, 35, 0.86); font-size: 16px; line-height: 1.4; }
+#planoTapa { position: absolute; inset: 0; }
+body.planoGrande #plano { left: max(8px, env(safe-area-inset-left)); top: 44px; width: calc(100% - max(8px, env(safe-area-inset-left)) - max(8px, env(safe-area-inset-right))); height: calc(100% - 52px); border-color: var(--acento); }
+body.planoGrande #planoTapa { display: none; }
+body:not(.planoGrande) #elegida, body:not(.planoGrande) #bEncuadra, body:not(.planoGrande) #barraSel { display: none; }
+#elegida { position: absolute; left: 10px; right: 120px; top: 8px; font-size: 13px; color: var(--tenue); pointer-events: none; }
+#bEncuadra, #bPlano { position: absolute; top: 6px; min-height: 30px; padding: 3px 10px; font-size: 13px; border-radius: 999px; background: rgba(35, 40, 45, 0.9); }
+#bPlano { left: 6px; bottom: 6px; top: auto; } #bEncuadra { left: 52px; bottom: 6px; top: auto; }
+body.planoGrande #bPlano { left: 76px; min-height: 38px; padding: 4px 12px; } body.planoGrande #bEncuadra { left: 128px; min-height: 38px; }
+body:not(.planoGrande) #bPlano { top: 3px; bottom: auto; left: auto; right: 3px; min-height: 22px; padding: 0 6px; font-size: 12px; border: none; background: none; color: var(--tenue); pointer-events: none; }
+#barraSel { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 6px; }
+#barraSel button { min-height: 38px; padding: 4px 12px; font-size: 14px; background: rgba(35, 40, 45, 0.95); white-space: nowrap; }
+#aviso { position: fixed; z-index: 3; inset: 40px 0 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(27, 31, 35, 0.9); font-size: 16px; line-height: 1.4; }
 #aviso p { margin: 0; max-width: 30ch; }
 #aviso small { color: var(--tenue); font-size: 13px; }
-#abajo { grid-area: abajo; display: flex; gap: 12px; padding: 10px 14px max(12px, env(safe-area-inset-bottom)); align-items: stretch; }
-#bolaCaja { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-#bola { width: 150px; height: 150px; touch-action: none; }
-#zoom { width: 150px; height: 28px; margin: 0; accent-color: var(--acento); }
-#bGrande { position: absolute; right: -6px; top: -6px; width: 30px; height: 30px; min-height: 0; padding: 0; border: none; background: none; color: var(--tenue); font-size: 17px; line-height: 30px; }
+/* La bola de vista: pequeña, en una esquina, y se lleva a donde se quiera cogiéndola del asa */
+#bolaCaja { position: fixed; z-index: 3; right: max(10px, env(safe-area-inset-right)); top: 48px; width: 92px; height: 92px; }
+#bola { width: 100%; height: 100%; touch-action: none; display: block; }
+#bolaAsa { position: absolute; left: -8px; top: -8px; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; font-size: 14px; line-height: 28px; color: var(--tenue); background: rgba(35, 40, 45, 0.92); touch-action: none; }
+/* Botones de esquina: se mantienen pulsados y se desliza el dedo hasta lo que se quiere */
+.esq { position: fixed; z-index: 3; bottom: max(12px, env(safe-area-inset-bottom)); width: 58px; height: 58px; min-height: 0; padding: 0; border-radius: 50%; font-size: 28px; line-height: 1; touch-action: none; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); }
+#bMas { right: max(12px, env(safe-area-inset-right)); background: var(--acento); border-color: var(--acento); color: #14171a; font-weight: 700; }
+#bMenu { left: max(12px, env(safe-area-inset-left)); font-size: 22px; }
+body.sinEnlace .esq, body.sinEnlace #bolaCaja, body.sinEnlace #plano { opacity: 0.4; pointer-events: none; }
+#abanico { position: fixed; inset: 0; z-index: 7; touch-action: none; background: rgba(10, 12, 14, 0.45); }
+#abanico .b { position: absolute; width: 62px; height: 54px; margin: -27px 0 0 -31px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 14px; background: rgba(35, 40, 45, 0.98); border: 1.5px solid var(--linea); color: var(--texto); font-size: 10.5px; font-weight: 600; line-height: 1.05; text-align: center; pointer-events: none; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5); animation: abSale 0.1s ease-out; overflow: hidden; padding: 2px; }
+#abanico .b svg { width: 21px; height: 21px; flex: none; } #abanico .b img { width: 44px; height: 26px; object-fit: contain; flex: none; }
+#abanico .b span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#abanico .b.on { background: var(--acento); border-color: var(--acento); color: #14171a; transform: scale(1.12); }
+#abanico .b.puesto { border-color: var(--acento); color: var(--acento); } #abanico .b.puesto.on { color: #14171a; }
+#abanico .b.apagado { opacity: 0.35; }
+#abanico .tit { position: absolute; font-size: 13px; font-weight: 600; color: var(--acento); pointer-events: none; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+@keyframes abSale { from { opacity: 0.2; scale: 0.7; } }
+#tostada { position: fixed; z-index: 8; left: 50%; top: 46px; transform: translateX(-50%); max-width: min(92vw, 520px); padding: 8px 14px; border-radius: 12px; background: rgba(20, 23, 26, 0.96); border: 1px solid var(--acento); font-size: 13.5px; line-height: 1.35; text-align: center; }
+#tostada.si { border-color: #4fd08a; } #tostada.no { border-color: #ff6363; }
 small { color: var(--tenue); font-size: 12px; }
-#botones { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
-#botones .ancho { grid-column: 1 / -1; }
-#botones button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.sinEnlace #abajo { opacity: 0.45; pointer-events: none; }
-/* La bola a lo grande: todo el móvil como un panel táctil para la vista */
-body.bolaGrande { grid-template: "cab" auto "abajo" minmax(0, 1fr) / minmax(0, 1fr); }
-body.bolaGrande #plano, body.bolaGrande #botones { display: none; }
-body.bolaGrande #abajo { justify-content: center; align-items: center; }
-body.bolaGrande #bola, body.bolaGrande #zoom { width: min(88vw, 58vh); }
-body.bolaGrande #bola { height: min(88vw, 58vh); }
-body.bolaGrande #bGrande { right: 0; top: 0; width: 40px; height: 40px; font-size: 22px; line-height: 40px; }
 /* Hojas que suben desde abajo: catálogo, escenas y datos del enlace */
 #hoja { position: fixed; inset: 0; z-index: 5; background: rgba(10, 12, 14, 0.6); display: flex; align-items: flex-end; }
 #hojaDentro { width: 100%; max-height: 78%; display: flex; flex-direction: column; background: var(--panel); border-radius: 16px 16px 0 0; padding: 0 14px max(16px, env(safe-area-inset-bottom)); }
@@ -68,42 +89,32 @@ body.bolaGrande #bGrande { right: 0; top: 0; width: 40px; height: 40px; font-siz
 #entrada p { margin: 0; color: var(--tenue); font-size: 15px; line-height: 1.45; }
 #entrada input { font: 600 20px ui-monospace, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--texto); background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 12px; width: 100%; -webkit-user-select: text; user-select: text; }
 #entrada input:focus { outline: 2px solid var(--acento); outline-offset: 1px; }
-@media (orientation: landscape) and (max-height: 520px) {
-  /* móvil tumbado: el plano a la izquierda y los mandos a la derecha */
-  body { grid-template: "cab cab" auto "plano abajo" minmax(0, 1fr) / minmax(0, 1fr) 366px; }
-  header { padding-top: 6px; padding-bottom: 6px; }
-  #plano { border-bottom: none; border-right: 1px solid var(--linea); }
-  #abajo { align-items: center; padding: 8px 12px; }
-  #bola { width: 132px; height: 132px; } #zoom { width: 132px; }
-  button { min-height: 40px; }
-  #botones button { font-size: 14px; padding: 6px 8px; }
-  body.bolaGrande { grid-template: "cab" auto "abajo" minmax(0, 1fr) / minmax(0, 1fr); }
-  body.bolaGrande #bolaCaja { flex-direction: row; gap: 16px; }
-  body.bolaGrande #bola { width: min(70vh, 60vw); height: min(70vh, 60vw); } body.bolaGrande #zoom { width: 30vw; }
-}
+@media (orientation: portrait) { #plano { left: calc(50% - 30vw); width: 60vw; height: min(24vh, 170px); top: calc(100% - min(24vh, 170px) - 84px); } }
 </style>
 </head>
 <body class="sinEnlace">
 <header><h1>Mando</h1><span id="nombre"></span><button type="button" id="estado">Buscando la pantalla…</button></header>
+<div id="toque">
+  <div class="mitad izq"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><span>Desplazar</span><small>como el clic derecho</small></div>
+  <div class="mitad der"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="9" ry="3.6"/><path d="M12 3a9 9 0 0 1 0 18a9 9 0 0 1 0-18"/><path d="M18.5 16.5l2.3-1.6-.4 2.8"/></svg><span>Girar la vista</span><small>dos dedos juntos: acercar</small></div>
+</div>
 <div id="plano">
   <canvas id="lz"></canvas>
   <div id="elegida"></div>
   <button type="button" id="bEncuadra" hidden>Encuadrar</button>
-  <div id="aviso"><p id="avisoTexto">Buscando la pantalla…</p><small id="avisoMas"></small><button type="button" id="bRetoma" hidden>Tomar el mando</button></div>
+  <button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button>
+  <div id="barraSel" hidden><button type="button" id="bIzq">⟲</button><button type="button" id="bDer">⟳</button><button type="button" id="bCopia">Duplicar</button><button type="button" id="bQuita">Quitar</button></div>
+  <div id="planoTapa"></div>
 </div>
-<div id="abajo">
-  <div id="bolaCaja">
-    <canvas id="bola" aria-label="Bola de vista: arrastra para girar la vista de la pantalla grande"></canvas>
-    <button type="button" id="bGrande" aria-label="Bola grande" title="Bola grande">⤢</button>
-    <input id="zoom" type="range" min="0" max="1000" value="500" aria-label="Acercar o alejar la vista">
-    <small>cerca ← vista → lejos</small>
-  </div>
-  <div id="botones">
-    <button type="button" id="bAnade">＋ Añadir</button><button type="button" id="bEscenas">Escenas</button>
-    <button type="button" id="bIzq" disabled>⟲ Girar</button><button type="button" id="bDer" disabled>Girar ⟳</button>
-    <button type="button" id="bQuita" class="ancho" disabled>Quitar</button>
-  </div>
+<div id="bolaCaja">
+  <canvas id="bola" aria-label="Bola de vista: arrastra para girar la vista de la pantalla grande"></canvas>
+  <button type="button" id="bolaAsa" aria-label="Mover la bola de sitio" title="Arrastra para llevar la bola a otro sitio">⠿</button>
 </div>
+<button type="button" id="bMenu" class="esq" aria-label="Menú: mantén pulsado y desliza">☰</button>
+<button type="button" id="bMas" class="esq" aria-label="Añadir: mantén pulsado y desliza">+</button>
+<div id="aviso"><p id="avisoTexto">Buscando la pantalla…</p><small id="avisoMas"></small><button type="button" id="bRetoma" hidden>Tomar el mando</button></div>
+<div id="abanico" hidden></div>
+<div id="tostada" hidden></div>
 <div id="hoja" hidden><div id="hojaDentro"><div id="hojaCab"><h2 id="hojaTitulo"></h2><button type="button" id="hojaCierra" aria-label="Cerrar">✕</button></div><div id="hojaChips"></div><div id="hojaCuerpo"></div></div></div>
 <div id="entrada" hidden>
   <h2>Enlazar con la pantalla</h2>

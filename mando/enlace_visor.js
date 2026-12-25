@@ -20,6 +20,9 @@
 //   { t:"aparca", tipo:"bateria"|"linea"|"espiga"|"garaje"|"" }
 //   { t:"cuad", si }  { t:"medidas", si }  { t:"demo", si }
 //   { t:"ping", n }
+//   { t:"pan", g, sx, sy }        desplaza la vista por el suelo: lo arrastrado desde que empezó el gesto g, en alturas de pantalla
+//   { t:"pon", id, aqui:1 }       añade la figura donde está mirando la pantalla grande
+//   { t:"deshace", d:-1|1 }  { t:"copia", k }  { t:"calcula" }  { t:"sim", si }
 // El visor comprueba cada orden antes de hacerle caso; lo que no está en esta lista no hace nada.
 import { abreCanal, nuevaSala, limpiaSala, salaBonita, cargaGuion, VERSION } from "./canal.js";
 
@@ -111,9 +114,10 @@ export function iniciaMando(v, opciones = {}) {
       lim: { polMin: r3(mandos.minPolarAngle), polMax: r3(mandos.maxPolarAngle), rMin: r3(mandos.minDistance), rMax: r3(mandos.maxDistance) },
       puede: { refs: r ? 1 : 0, mover: mov ? 1 : 0, maniobras: mov && r.maniobra ? 1 : 0, aparcar: mov && r.aparcamiento ? 1 : 0, cuad: r && r.ponCuadricula ? 1 : 0, medidas: r && r.medidas ? 1 : 0, demo: v.demo && v.demo.arranca ? 1 : 0 },
       man: { hay: hay ? 1 : 0, viva: viva ? 1 : 0, tipo: manTipo }, apar: apar ? aparTipo || "si" : "", cuad: pulsado("refCuadricula"), med: pulsado("refMedidas"), demo: enDemo() ? 1 : 0, libre: libre() ? 1 : 0,
+      ver: (r && r.veredicto && r.veredicto()) || null, calc: r && r.calculando && r.calculando() ? 1 : 0, sim: document.body.classList.contains("refSim") ? 1 : 0,
       cosas: l.map(ficha) };
   }
-  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
+  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim, f.ver, f.calc, f.sim]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
   const camMsg = () => { const a = esf(); return { t: "cam", az: r3(a.az), pol: r3(a.pol), r: r3(a.r) }; };
 
   // Foto del objeto visto desde arriba (cenital.png, la misma del plano del visor), reducida, para el plano del mando.
@@ -131,12 +135,13 @@ export function iniciaMando(v, opciones = {}) {
   }
 
   // ---------- Órdenes del mando ----------
+  let panG = { g: 0, sx: 0, sy: 0 };
   let canal = null, sala = "", ultFirma = "", ultCam = "", ultPose = "", camDelMando = 0, recibidos = 0;
   const visto = { cam: 0, mueve: 0, coche: 0 };                      // número del último mensaje atendido de cada clase: uno atrasado no pisa a uno nuevo
   const alDia = (m) => { if (!num(m.n)) return true; if (m.n < visto[m.t]) return false; visto[m.t] = m.n; return true; };
   const mandaEstado = () => { if (!canal) return; const f = foto(); ultFirma = firmaDe(f); ultPose = JSON.stringify(f.pose); canal.manda(f); };
   let nCat = -1;
-  const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida })) : []; nCat = l.length; canal.manda({ t: "cat", v: VERSION, l }); };
+  const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida, mini: d.real && d.opt && d.opt.archivo ? d.opt.archivo.replace(/\.glb$/, "") : "" })) : []; nCat = l.length; canal.manda({ t: "cat", v: VERSION, l }); };
   function recibe(m) {
     if (!m || typeof m.t !== "string") return; recibidos++;
     const r = R();
@@ -149,8 +154,24 @@ export function iniciaMando(v, opciones = {}) {
     if (enDemo()) return;                                            // mientras el visor se enseña solo no se le toca
     if (m.t === "cam") { if (!libre() || !num(m.az) || !num(m.pol) || !num(m.r) || !alDia(m)) return; vuelo++; paraGiroSolo(); camDelMando = performance.now(); ponEsf(m.r, m.az, m.pol); ultCam = JSON.stringify(camMsg()); return; }
     if (m.t === "vista") { if (libre()) { paraGiroSolo(); vuela(m.eje); } return; }
+    if (m.t === "pan") {                                             // desplazar la vista por el suelo, como arrastrar con el botón derecho
+      if (!libre() || !num(m.sx) || !num(m.sy)) return; if (m.g !== panG.g) panG = { g: m.g, sx: 0, sy: 0 };
+      const ddx = entre(m.sx - panG.sx, -2, 2), ddy = entre(m.sy - panG.sy, -2, 2); panG.sx = m.sx; panG.sy = m.sy; if (!ddx && !ddy) return; vuelo++; paraGiroSolo();
+      const e = camara.matrixWorld.elements, k = 2 * camara.position.distanceTo(mandos.target) * Math.tan((camara.fov || 50) * Math.PI / 360); let fx = -e[8], fz = -e[10]; if (Math.hypot(fx, fz) < 0.05) { fx = e[4]; fz = e[6]; }
+      const nf = Math.hypot(fx, fz) || 1, nr = Math.hypot(e[0], e[2]) || 1, mx = (-e[0] / nr * ddx + fx / nf * ddy) * k, mz = (-e[2] / nr * ddx + fz / nf * ddy) * k;
+      if (r && r.desplazaVista) r.desplazaVista(mx, mz); else { mandos.target.x += mx; mandos.target.z += mz; camara.position.x += mx; camara.position.z += mz; mandos.update(); }
+      return;
+    }
     if (!r) return;                                                  // lo demás necesita las referencias de tamaño
-    if (m.t === "pon") { if (typeof m.id === "string" && r.CATALOGO.some((d) => d.id === m.id) && r.cosas.length < 80) r.pon(m.id); mandaEstado(); return; }
+    if (m.t === "pon") {
+      if (typeof m.id === "string" && r.CATALOGO.some((d) => d.id === m.id) && r.cosas.length < 120) { const c = r.pon(m.id), k = metro(), x = mandos.target.x / k, z = mandos.target.z / k;
+        if (m.aqui && c && Math.hypot(x, z) > 3) { c.x = r3(x); c.z = r3(z); r.situa(c); } }      // donde está mirando la pantalla (si no es encima del propio objeto)
+      mandaEstado(); return;
+    }
+    if (m.t === "deshace") { if (r.deshace) r.deshace(m.d < 0 ? -1 : 1); mandaEstado(); return; }
+    if (m.t === "copia") { const c = cosa(m.k); if (c && r.duplica && r.cosas.length < 120) { const n = r.duplica(c); if (n) r.elige(n); } mandaEstado(); return; }
+    if (m.t === "calcula") { if (puedeMover() && r.calculaAparcar) r.calculaAparcar(); mandaEstado(); return; }
+    if (m.t === "sim") { if (r.simulacion) r.simulacion(!!m.si); mandaEstado(); return; }
     if (m.t === "quita") { const c = cosa(m.k); if (c) r.quita(c); mandaEstado(); return; }
     if (m.t === "elige") { const c = cosa(m.k); if (c) r.elige(c); else if (!m.k) r.elige(null); mandaEstado(); return; }
     if (m.t === "mueve") {

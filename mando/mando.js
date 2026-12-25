@@ -1,6 +1,8 @@
 // mando.js — el mando del visor 3D, para el móvil. Lo abre el teléfono al leer el QR que enseña el visor (botón "Móvil").
-// Lleva: un plano visto desde arriba (un dedo mueve las figuras, el punto naranja las gira, dos dedos desplazan y acercan el plano),
-// una bola que gira la vista de la pantalla grande, el catálogo para añadir y las escenas (maniobras, aparcamientos, cuadrícula...).
+// Toda la pantalla es el mando: un dedo en la mitad izquierda desplaza la vista de la pantalla grande y en la derecha la gira (los dos a la vez valen;
+// dos dedos juntos acercan). En una esquina va la bola de vista, pequeña y movible; abajo, el plano en pequeño: al tocarlo se agranda y entonces se trabaja
+// dentro de él (un dedo mueve las figuras, el punto naranja las gira, dos dedos desplazan y acercan el plano). Los botones de las esquinas ("+" y menú)
+// se mantienen pulsados y abren burbujas con submenús: añadir figuras, vistas, medidas, malla, maniobras, aparcamientos, deshacer...
 // El mando no guarda nada suyo: pide cosas al visor y dibuja lo que el visor le cuenta. Los mensajes están descritos en enlace_visor.js.
 import { abreCanal, limpiaSala, salaBonita, VERSION } from "./canal.js";
 
@@ -19,7 +21,7 @@ if (sala.length < 8) {
 function inicia() {
   const OBJ = -1;                                                    // "elegida" vale OBJ cuando lo elegido es el objeto del visor (el coche escaneado)
   const S = { obj: { nombre: "", largo: 4.5, ancho: 1.8, coche: 1 }, frente: Math.PI / 2, pose: { x: 0, z: 0, g: 0 }, sel: [], lim: { polMin: 0.25, polMax: 1.5, rMin: 0.4, rMax: 12 },
-    puede: {}, man: { hay: 0, viva: 0, tipo: "" }, apar: "", cuad: 0, med: 0, demo: 0, libre: 1, cosas: [] };
+    puede: {}, man: { hay: 0, viva: 0, tipo: "" }, apar: "", cuad: 0, med: 0, demo: 0, libre: 1, calc: 0, ver: undefined, cosas: [] };
   const cam = { az: 0.6, pol: 1.1, r: 5 };
   let cat = [], elegida = 0, ida = 0, enlazado = false, fase = "buscando", textoEstado = "Buscando la pantalla…", versionVisor = VERSION, foto = null, fotoMargen = 0.1, ultSel = "", nSeq = 0, miaPose = 0, miaCam = 0;
   const ecos = new Map(), mias = new Map(); let nPing = 0;           // mias: figura -> hasta cuándo manda lo que yo le he puesto (no hago caso a ecos atrasados)
@@ -48,13 +50,15 @@ function inicia() {
 
   function recibe(m) {
     if (m.t === "pong") { const t0 = ecos.get(m.n); if (t0) { ida = performance.now() - t0; ecos.delete(m.n); pintaEstado(); } return; }
-    if (m.t === "cat") { cat = Array.isArray(m.l) ? m.l : []; versionVisor = m.v; if (hojaViva === "anade") abreAnade(); return; }
+    if (m.t === "cat") { cat = Array.isArray(m.l) ? m.l : []; versionVisor = m.v; if (hojaViva === "anade") abreAnade(); if (fan && !fan.gesto) cierraFan(); return; }
     if (m.t === "cam") { if (!arB && performance.now() > miaCam) { cam.az = m.az; cam.pol = m.pol; cam.r = m.r; ponZoom(); pinta(); } return; }
     if (m.t === "pose") { if (performance.now() > miaPose) { S.pose = { x: m.x, z: m.z, g: m.g }; pinta(); } return; }
     if (m.t === "foto") { const im = new Image(); im.onload = () => { foto = im; fotoMargen = +m.margen || 0; pinta(); }; if (typeof m.url === "string" && m.url.startsWith("data:image/")) im.src = m.url; return; }
     if (m.t === "estado") {
       const ahora = performance.now(), antes = new Map(S.cosas.map((c) => [c.k, c]));      // lo que estoy arrastrando (o acabo de soltar) manda aquí: no dejo que me lo pise un eco atrasado
       S.obj = m.obj || S.obj; S.frente = m.frente ?? S.frente; S.lim = m.lim || S.lim; S.puede = m.puede || {}; S.man = m.man || S.man; S.apar = m.apar || ""; S.cuad = m.cuad; S.med = m.med; S.demo = m.demo; S.libre = m.libre;
+      { const antes = S.ver ? S.ver.texto : "", calcAntes = S.calc, primera = S.ver === undefined; S.ver = m.ver || null; S.calc = m.calc ? 1 : 0;      // lo que dice el visor al calcular cómo aparcar o al acabar una grabación
+        if (S.calc && !calcAntes) tostada("Calculando cómo aparcar…", "", 30000); else if (!primera && S.ver && S.ver.texto !== antes) tostada(S.ver.texto, S.ver.ok ? "si" : "no", 12000); else if (!S.calc && calcAntes && !S.ver) $("tostada").hidden = true; }
       if (m.pose && ahora > miaPose) S.pose = m.pose;
       S.cosas = (m.cosas || []).map((c) => { const mia = (mias.get(c.k) || 0) > ahora && antes.get(c.k); if (mia) { c.x = mia.x; c.z = mia.z; c.g = mia.g; } return c; });
       S.sel = Array.isArray(m.sel) ? m.sel : [];
@@ -221,7 +225,7 @@ function inicia() {
       return;
     }
     if (!arr || e.pointerId !== arr.id) return;
-    if (arr.tipo === "plano" && arr.mov <= 4 && e.type === "pointerup" && elegida) elige(0);
+    if (arr.tipo === "plano" && arr.mov <= 4 && e.type === "pointerup") { if (elegida) elige(0); else planoGrande(false); }      // un toque en el suelo suelta lo elegido; otro más encoge el plano
     acaba();
   };
   lz.addEventListener("pointerup", suelta); lz.addEventListener("pointercancel", suelta);
@@ -276,24 +280,21 @@ function inicia() {
     arB = null;
   };
   lb.addEventListener("pointerup", sueltaB); lb.addEventListener("pointercancel", sueltaB);
-  // Acercar y alejar: la barra va en escala de "veces", para que el mismo gesto valga cerca y lejos
-  const zoom = $("zoom"), ponZoom = () => { if (document.activeElement !== zoom) zoom.value = String(Math.round(1000 * Math.log(cam.r / S.lim.rMin) / Math.log(S.lim.rMax / S.lim.rMin))); };
-  zoom.addEventListener("input", () => { cam.r = S.lim.rMin * Math.pow(S.lim.rMax / S.lim.rMin, zoom.value / 1000); mandaCam(); });
-  zoom.addEventListener("change", () => { mandaCam.ya(); zoom.blur(); });
-  $("bGrande").addEventListener("click", () => { const si = document.body.classList.toggle("bolaGrande"); $("bGrande").textContent = si ? "✕" : "⤢"; $("bGrande").setAttribute("aria-label", si ? "Volver al plano" : "Bola grande"); pinta(); });
+  const ponZoom = () => {};                                          // ya no hay barra de acercar: se hace con dos dedos (en una mitad o en la bola)
 
-  // ---------- Botones ----------
+  // ---------- Botones de lo elegido (salen sobre el plano grande) ----------
   function botones() {
-    const c = porK(elegida), obj = elegida === OBJ, gira = enlazado && !S.demo && (obj ? puedeCoche() : !!c && !c.fija);
-    $("bIzq").disabled = $("bDer").disabled = !gira; $("bAnade").disabled = $("bEscenas").disabled = !enlazado;
-    const q = $("bQuita"); q.textContent = obj ? "Coche a su sitio" : c ? "Quitar " + c.nom : "Quitar"; q.disabled = !enlazado || !!S.demo || (obj ? !(movido() || S.man.hay) || !!S.man.viva : !c);
+    const c = porK(elegida), obj = elegida === OBJ, hay = enlazado && !S.demo && (obj ? puedeCoche() : !!c), gira = hay && (obj || !c.fija);
+    $("barraSel").hidden = !hay; $("bIzq").disabled = $("bDer").disabled = !gira; $("bCopia").hidden = obj;
+    const q = $("bQuita"); q.textContent = obj ? "A su sitio" : "Quitar"; q.disabled = obj ? !(movido() || S.man.hay) || !!S.man.viva : !c;
   }
   const giraElegida = (d) => {
     if (elegida === OBJ) { if (!puedeCoche()) return; S.pose.g += d; miaPose = performance.now() + 400; mandaCoche.ya(); pinta(); return; }
     if (porK(elegida)) canal.manda({ t: "gira", k: elegida, d });    // lo hace el visor (gira el grupo entero si va en grupo) y contesta con cómo ha quedado
   };
+  const quitaElegida = () => { if (elegida === OBJ) { miaPose = 0; canal.manda({ t: "coche", casa: 1 }); } else if (elegida) { canal.manda({ t: "quita", k: elegida }); elegida = 0; } botones(); pinta(); };
   $("bIzq").addEventListener("click", () => giraElegida(Math.PI / 12)); $("bDer").addEventListener("click", () => giraElegida(-Math.PI / 12));
-  $("bQuita").addEventListener("click", () => { if (elegida === OBJ) { miaPose = 0; canal.manda({ t: "coche", casa: 1 }); } else if (elegida) { canal.manda({ t: "quita", k: elegida }); elegida = 0; } botones(); pinta(); });
+  $("bQuita").addEventListener("click", quitaElegida); $("bCopia").addEventListener("click", () => { if (elegida > 0) canal.manda({ t: "copia", k: elegida }); });
 
   // ---------- Hojas ----------
   const hoja = $("hoja"), cuerpo = $("hojaCuerpo"), chips = $("hojaChips"); let hojaViva = "";
@@ -304,19 +305,18 @@ function inicia() {
 
   // Añadir: el catálogo lo manda el visor, así que lo que se añada al visor aparece aquí sin tocar el mando.
   const CATS = { personas: "Personas", ninos: "Niños", perros: "Perros", maletas: "Maletas", bebe: "Bebé", calle: "Calle", varios: "Cosas", medida: "A medida", coches: "Coches", vehiculos: "Vehículos" };
-  function abreAnade() {
+  function abreAnade(aCat) {
     const y = montaHoja("anade", "Añadir");
     if (!cat.length) { cuerpo.append(el("p", { textContent: enlazado ? "El visor todavía está cargando las figuras. Espera un momento." : "Todavía no hay enlace con la pantalla." })); return; }
     const porCat = new Map(); for (const k of Object.keys(CATS)) porCat.set(k, []); for (const d of cat) { if (!porCat.has(d.cat)) porCat.set(d.cat, []); porCat.get(d.cat).push(d); }
     chips.hidden = false;
     for (const [k, lista] of porCat) {
       if (!lista.length) continue; const h = el("h3", { textContent: CATS[k] || k }), fila = el("div", { className: "fila" });
-      for (const d of lista) fila.append(pulsa(d.nombre, () => { canal.manda({ t: "pon", id: d.id }); cierraHoja(); }, null, d.medida || ""));
-      cuerpo.append(h, fila); chips.append(pulsa(CATS[k] || k, () => h.scrollIntoView({ block: "start", behavior: "smooth" })));
+      for (const d of lista) fila.append(pulsa(d.nombre, () => { canal.manda({ t: "pon", id: d.id, aqui: 1 }); cierraHoja(); }, null, d.medida || ""));
+      h.dataset.k = k; cuerpo.append(h, fila); chips.append(pulsa(CATS[k] || k, () => h.scrollIntoView({ block: "start", behavior: "smooth" })));
     }
-    cuerpo.scrollTop = y;
+    cuerpo.scrollTop = y; const ir = typeof aCat === "string" && [...cuerpo.querySelectorAll("h3")].find((h) => h.dataset.k === aCat); if (ir) ir.scrollIntoView({ block: "start" });
   }
-  $("bAnade").addEventListener("click", abreAnade);
 
   // Escenas: maniobras del coche, aparcamientos ya montados y ayudas (cuadrícula, medidas, demostración).
   function abreEscenas() {
@@ -338,7 +338,6 @@ function inicia() {
     if (!cuerpo.children.length) cuerpo.append(el("p", { textContent: "Este visor no tiene escenas." }));
     cuerpo.scrollTop = y;
   }
-  $("bEscenas").addEventListener("click", abreEscenas);
 
   // Datos del enlace (al tocar la pastilla de arriba).
   async function abreEnlace() {
@@ -351,8 +350,122 @@ function inicia() {
   }
   elEstado.addEventListener("click", abreEnlace);
 
+  // ---------- Avisos cortos (el veredicto de "calcular cómo aparcar", por ejemplo) ----------
+  let tT = 0; function tostada(texto, clase, ms) { const t = $("tostada"); t.textContent = texto; t.className = clase || ""; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 5000); }
+  $("tostada").addEventListener("click", () => { $("tostada").hidden = true; });
+
+  // ---------- Plano pequeño o grande: al tocarlo se agranda y entonces lo que se toca es el plano; al encogerlo vuelven los mandos de las dos mitades ----------
+  const grande = () => document.body.classList.contains("planoGrande");
+  function planoGrande(si) { document.body.classList.toggle("planoGrande", si); $("bPlano").textContent = si ? "⤡ Encoger" : "⤢"; aMano = false; botones(); const t0 = performance.now(); (function sigue() { pinta(); if (performance.now() - t0 < 340) setTimeout(sigue, 30); })(); }
+  $("planoTapa").addEventListener("click", () => planoGrande(true)); $("bPlano").addEventListener("click", () => planoGrande(!grande()));
+
+  // ---------- La bola se lleva de sitio cogiéndola del asa; se acuerda de dónde se dejó ----------
+  const bc = $("bolaCaja"), asa = $("bolaAsa"); let asaA = null, bolaEn = null;
+  const ponBola = () => { if (!bolaEn) return; const w = bc.offsetWidth || 92; bc.style.left = entre(bolaEn[0] * innerWidth, 8, innerWidth - w - 8) + "px"; bc.style.top = entre(bolaEn[1] * innerHeight, 40, innerHeight - w - 8) + "px"; bc.style.right = "auto"; };
+  try { const q = JSON.parse(localStorage.getItem("mando.bola") || "null"); if (Array.isArray(q) && q.length === 2) { bolaEn = q; ponBola(); } } catch (err) { /* sin sitio guardado */ }
+  asa.addEventListener("pointerdown", (e) => { e.preventDefault(); try { asa.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } const r = bc.getBoundingClientRect(); asaA = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top }; });
+  asa.addEventListener("pointermove", (e) => { if (!asaA || e.pointerId !== asaA.id) return; bolaEn = [(e.clientX - asaA.dx) / innerWidth, (e.clientY - asaA.dy) / innerHeight]; ponBola(); pinta(); });
+  const asaFin = (e) => { if (!asaA || e.pointerId !== asaA.id) return; asaA = null; if (bolaEn) { try { localStorage.setItem("mando.bola", JSON.stringify(bolaEn)); } catch (err) { /* no se guarda */ } } };
+  asa.addEventListener("pointerup", asaFin); asa.addEventListener("pointercancel", asaFin); window.addEventListener("resize", ponBola);
+
+  // ---------- Las dos mitades: un dedo a la izquierda desplaza la vista (como el clic derecho), a la derecha la gira (como el izquierdo). ----------
+  // Los dos a la vez valen: uno en cada lado se desplaza mientras se mira. Dos dedos en el mismo lado acercan y alejan.
+  const tq = $("toque"), mIzq = tq.querySelector(".izq"), mDer = tq.querySelector(".der"), dT = new Map(); let pan = null, pzT = null;
+  const mandaPan = grifo((fin) => { if (pan) canal.manda({ t: "pan", g: pan.g, sx: +pan.sx.toFixed(4), sy: +pan.sy.toFixed(4) }, !fin); });
+  const ladoDe = (x) => { const r = tq.getBoundingClientRect(); return x < r.left + r.width / 2 ? "izq" : "der"; };
+  const delLado = (l) => [...dT.values()].filter((o) => o.lado === l);
+  const luces = () => { mIzq.classList.toggle("viva", delLado("izq").length > 0); mDer.classList.toggle("viva", delLado("der").length > 0); };
+  tq.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); if (!enlazado || S.demo) return; try { tq.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+    const d = { x: e.clientX, y: e.clientY, lado: ladoDe(e.clientX) }; dT.set(e.pointerId, d); const m = delLado(d.lado);
+    if (m.length === 2) { pzT = { lado: d.lado, d0: Math.hypot(m[0].x - m[1].x, m[0].y - m[1].y) || 1, r0: cam.r }; if (d.lado === "izq" && pan) { mandaPan.ya(); pan = null; } }
+    else if (m.length === 1 && d.lado === "izq") pan = { g: Date.now(), sx: 0, sy: 0 };
+    luces();
+  });
+  tq.addEventListener("pointermove", (e) => {
+    const d = dT.get(e.pointerId); if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y, H = tq.getBoundingClientRect().height || 300; d.x = e.clientX; d.y = e.clientY;
+    if (pzT && d.lado === pzT.lado) { const m = delLado(d.lado); if (m.length >= 2) { cam.r = entre(pzT.r0 * pzT.d0 / (Math.hypot(m[0].x - m[1].x, m[0].y - m[1].y) || 1), S.lim.rMin, S.lim.rMax); mandaCam(); pinta(); } return; }
+    if (d.lado === "izq") { if (pan) { pan.sx += dx / H; pan.sy += dy / H; mandaPan(); } }
+    else { cam.az -= dx * 2.6 / H; cam.pol = entre(cam.pol - dy * 2.6 / H, S.lim.polMin, S.lim.polMax); mandaCam(); pinta(); }
+  });
+  const sueltaT = (e) => {
+    const d = dT.get(e.pointerId); if (!d) return; dT.delete(e.pointerId);
+    if (pzT && d.lado === pzT.lado) { pzT = null; mandaCam.ya(); if (d.lado === "izq" && delLado("izq").length) pan = { g: Date.now(), sx: 0, sy: 0 }; }      // el dedo que queda sigue con lo suyo
+    else if (d.lado === "izq") { if (pan) { mandaPan.ya(); pan = null; } } else mandaCam.ya();
+    luces();
+  };
+  tq.addEventListener("pointerup", sueltaT); tq.addEventListener("pointercancel", sueltaT);
+  tq.addEventListener("wheel", (e) => { e.preventDefault(); if (!enlazado) return; cam.r = entre(cam.r * Math.exp(e.deltaY * 0.0012), S.lim.rMin, S.lim.rMax); mandaCam(); pinta(); }, { passive: false });      // con ratón, para probar
+
+  // ---------- Abanicos de las esquinas: se mantiene el botón, salen burbujas y se desliza el dedo hasta la que se quiere (las que llevan más cosas se abren al pararse encima) ----------
+  const ICO = { pared: '<rect x="3" y="6" width="18" height="12"/><path d="M3 10h18M3 14h18M9 6v4M15 6v4M6 10v4M12 10v4M18 10v4M9 14v4M15 14v4"/>', columna: '<path d="M7 4h10M7 20h10M9.5 4v16M14.5 4v16"/>', bordillo: '<path d="M3 16h8v-4h10"/><path d="M3 20h18"/>', rampa: '<path d="M3 19h18V8z"/><path d="M9 14.5l4-2.1"/>', plaza: '<path d="M7 19V5h10v14"/><path d="M10.5 15.5v-6h2a1.8 1.8 0 0 1 0 3.6h-2"/>', plazas: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M10 17V8h3.2a2.6 2.6 0 0 1 0 5.2H10"/>', bulto: '<rect x="5" y="7" width="14" height="12" rx="1.5"/><path d="M5 11h14M10.5 14h3"/>', techo: '<path d="M2.5 8h19M5 8v11M19 8v11"/>', techos: '<path d="M2.5 12.5L12 5l9.5 7.5"/><path d="M5.5 10.5V19h13v-8.5"/>', personas: '<circle cx="9" cy="4.6" r="2.2"/><path d="M9 7v7.2M5 10h8M9 14.2l-3.2 6M9 14.2l3.2 6"/><circle cx="18" cy="10.4" r="1.6"/><path d="M18 12.2v4.4M15.4 14h5.2M18 16.6l-2 3.6M18 16.6l2 3.6"/>', vehiculos: '<path d="M4.7 15.6H3v-3.3l2.6-.8 2.2-3.6h7l3.2 3.6 3 1v3.1h-2"/><path d="M8.7 15.6h6.3"/><circle cx="6.7" cy="15.8" r="2"/><circle cx="17" cy="15.8" r="2"/>', perros: '<circle cx="7" cy="9" r="1.8"/><circle cx="12" cy="6.3" r="1.8"/><circle cx="17" cy="9" r="1.8"/><path d="M12 11.5c-3 0-5.2 2.6-5.2 5 0 1.6 1.2 2.6 2.7 2.6 1 0 1.6-.5 2.5-.5s1.5.5 2.5.5c1.5 0 2.7-1 2.7-2.6 0-2.4-2.2-5-5.2-5z"/>', maletas: '<rect x="5" y="8" width="14" height="11" rx="2"/><path d="M9 8V5.5h6V8M9 12v3M15 12v3"/>', bebe: '<path d="M5 11a7 7 0 0 1 7-7v7z"/><path d="M5 11h13.5a6.6 6.6 0 0 1-6.7 5A6.6 6.6 0 0 1 5 11zM18.5 11L21 6.5"/><circle cx="8.5" cy="19" r="1.5"/><circle cx="15.5" cy="19" r="1.5"/>', calle: '<path d="M9 21V7.5A4.5 4.5 0 0 1 13.5 3H15M6.5 21h5"/><path d="M15 3h4.5l-.9 3.2h-2.7z"/>', varios: '<path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z"/><path d="M4 7.2l8 4.3 8-4.3M12 11.5V21"/>', medida: '<path d="M3 16.5L16.5 3 21 7.5 7.5 21zM7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/>', mas: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>', lista: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', atras: '<path d="M15 5l-7 7 7 7"/>', vista: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>', plano: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h8v7M11 5v3"/>', medidas: '<path d="M3 16.5L16.5 3 21 7.5 7.5 21zM7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/>', malla: '<path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>', maniobras: '<path d="M4 6h10M4 12h7M4 18h10"/><path d="M16 9l5 3-5 3z"/>', calcular: '<circle cx="5" cy="18.5" r="2"/><path d="M7 18.5h6.5a4 4 0 0 0 0-8H11a3 3 0 0 1 0-6h7"/><path d="M15.5 2l3 2.5-3 2.5"/>', sitio: '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v9.5h4.2v-5.2h3.6v5.2H18V10"/>', borrar: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', elegido: '<path d="M5 3l14 8-6 2-2 6z"/>', girar: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.8v4.6h-4.6"/>', duplicar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>', deshacer: '<path d="M8 6L3 11l5 5"/><path d="M3 11h11a5 5 0 0 1 0 10h-3"/>', rehacer: '<path d="M16 6l5 5-5 5"/><path d="M21 11H10a5 5 0 0 0 0 10h3"/>', demo: '<path d="M7 4l13 8-13 8z"/>', enlace: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>' };
+  const icoDe = (k) => (ICO[k] ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICO[k] + "</svg>" : "");
+  const ab = $("abanico"); let fan = null;
+  function pintaFan() {
+    ab.textContent = ""; if (!fan) { ab.hidden = true; return; } ab.hidden = false;
+    const r = fan.boton.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2, s = Math.min(1, (oy - 50) / 268, (innerWidth - 70) / 272), R = [90 * s, 165 * s, 240 * s], CAP = [2, 4, 6];
+    const items = fan.pila.length ? [{ t: "Atrás", i: "atras", atras: true }, ...fan.items] : fan.items; fan.pos = []; let k = 0;
+    for (let a = 0; a < 3 && k < items.length; a++) for (let j = 0; j < CAP[a] && k < items.length; j++, k++) {
+      const it = items[k], th = (j + 0.5) / CAP[a] * Math.PI / 2, x = ox + (fan.izq ? 1 : -1) * R[a] * Math.cos(th), y = oy - R[a] * Math.sin(th);
+      const b = el("div", { className: "b" + (it.apagado ? " apagado" : "") + (it.puesto ? " puesto" : "") }); b.innerHTML = it.img ? "" : icoDe(it.i); if (it.img) b.append(el("img", { src: it.img, alt: "" })); b.append(el("span", { textContent: it.t + (it.sub ? " ▸" : "") }));
+      b.style.left = x.toFixed(1) + "px"; b.style.top = y.toFixed(1) + "px"; ab.append(b); fan.pos.push({ x, y, it, b });
+    }
+    if (fan.pila.length) { const t = el("div", { className: "tit", textContent: fan.titulo || "" }); t.style[fan.izq ? "left" : "right"] = (fan.izq ? r.left : innerWidth - r.right) + "px"; t.style.top = Math.max(4, oy - 268 * s - 4) + "px"; ab.append(t); }
+  }
+  const cierraFan = () => { if (!fan) return; clearTimeout(fan.tSub); fan = null; pintaFan(); };
+  const enFan = (e) => { let m = -1, dm = 38; if (fan) fan.pos.forEach((p, i) => { const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < dm && !p.it.apagado) { dm = d; m = i; } }); return m; };
+  const marcaFan = (i) => { if (!fan || i === fan.sobre) return; if (fan.pos[fan.sobre]) fan.pos[fan.sobre].b.classList.remove("on"); if (fan.pos[i]) fan.pos[i].b.classList.add("on"); fan.sobre = i; };
+  function entraFan(it, e) {
+    if (it.atras) { fan.items = fan.pila.pop(); fan.titulo = ""; } else { fan.pila.push(fan.items); fan.items = typeof it.sub === "function" ? it.sub() : it.sub; fan.titulo = it.t; }
+    fan.sobre = -1; fan.ancla = e ? { x: e.clientX, y: e.clientY } : null; pintaFan(); try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) { /* sin vibración */ }
+  }
+  function eligeFan(it) { if (it.sub || it.atras) { entraFan(it); return; } cierraFan(); it.h(); }
+  for (const [id, lista] of [["bMas", () => itemsMas()], ["bMenu", () => itemsMenu()]]) { const b = $(id);
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!enlazado) return; try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+      fan = { boton: b, izq: id === "bMenu", items: lista(), pila: [], id: e.pointerId, x0: e.clientX, y0: e.clientY, gesto: true, sobre: -1, mov: 0, ult: e }; pintaFan(); }); }
+  window.addEventListener("pointermove", (e) => {
+    if (!fan || !fan.gesto || e.pointerId !== fan.id) return; fan.ult = e; fan.mov = Math.max(fan.mov, Math.hypot(e.clientX - fan.x0, e.clientY - fan.y0));
+    if (fan.ancla) { if (Math.hypot(e.clientX - fan.ancla.x, e.clientY - fan.ancla.y) < 16) return; fan.ancla = null; }      // recién abierto un submenú, el dedo tiene que moverse para elegir (así no se cuela lo que cae debajo)
+    const i = enFan(e); if (i === fan.sobre) return; marcaFan(i); clearTimeout(fan.tSub); const it = i >= 0 && fan.pos[i].it;
+    if (it && (it.sub || it.atras)) fan.tSub = setTimeout(() => { if (fan && fan.gesto && fan.sobre === i) entraFan(it, fan.ult); }, 280);
+  }, true);
+  const finFan = (e) => {
+    if (!fan || !fan.gesto || e.pointerId !== fan.id) return; clearTimeout(fan.tSub); fan.gesto = false; if (e.type === "pointercancel") { cierraFan(); return; }
+    const i = fan.ancla ? -1 : enFan(e); if (i >= 0) eligeFan(fan.pos[i].it); else if (fan.mov > 34 && !fan.ancla) cierraFan();      // un toque corto lo deja abierto para elegir tocando
+  };
+  window.addEventListener("pointerup", finFan, true); window.addEventListener("pointercancel", finFan, true);
+  ab.addEventListener("pointerdown", (e) => { if (!fan || fan.gesto) return; e.preventDefault(); const i = enFan(e); if (i >= 0) eligeFan(fan.pos[i].it); else cierraFan(); });
+
+  const OBRA = { pared: ["Pared", "pared"], columna: ["Columna", "columna"], bordillo: ["Bordillo", "bordillo"], rampa: ["Rampa", "rampa"], plaza: ["Plaza", "plaza"], mueble: ["Bulto", "bulto"], techo: ["Techo", "techo"], tejado: ["Tejado", "techos"] };
+  const CATS_FAN = [["construir", "Construir", "pared"], ["personas", "Personas", "personas"], ["vehiculos", "Vehículos", "vehiculos"], ["perros", "Perros", "perros"], ["maletas", "Maletas", "maletas"], ["bebe", "Bebé", "bebe"], ["calle", "Calle", "calle"], ["varios", "Cosas", "varios"], ["medida", "A medida", "medida"]];
+  const JUNTA = { ninos: "personas", coches: "vehiculos" };
+  function itemsMas() {
+    const por = new Map(); for (const d of cat) { const k = OBRA[d.id] ? "construir" : JUNTA[d.cat] || d.cat; if (!por.has(k)) por.set(k, []); por.get(k).push(d); }
+    const hoja = (d, i) => ({ t: OBRA[d.id] ? OBRA[d.id][0] : d.nombre, i: OBRA[d.id] ? OBRA[d.id][1] : i, img: d.mini ? "../flycase/coches/mini/" + d.mini + ".png" : "", h: () => canal.manda({ t: "pon", id: d.id, aqui: 1 }) });
+    const l = [];
+    for (const [k, nom, i] of CATS_FAN) { const lista = por.get(k); if (!lista || !lista.length) continue;
+      l.push({ t: nom, i, sub: () => { const s = lista.slice(0, lista.length > 11 ? 10 : 11).map((d) => hoja(d, i)); if (lista.length > 11) s.push({ t: "Más…", i: "mas", h: () => abreAnade(k) }); return s; } }); }
+    l.push({ t: "Todo", i: "lista", h: () => abreAnade() }); return l;
+  }
+  function itemsMenu() {
+    const orden = (m) => () => canal.manda(m), c = porK(elegida), obj = elegida === OBJ, hay = obj ? puedeCoche() : !!c, l = [];
+    if (S.demo) return [{ t: "Parar demo", i: "demo", puesto: true, h: orden({ t: "demo", si: 0 }) }, { t: "Enlace", i: "enlace", h: abreEnlace }];
+    l.push({ t: "Vista", i: "vista", sub: [["F", "Frente"], ["T", "Trasera"], ["D", "Derecha"], ["I", "Izquierda"], ["A", "Desde arriba"]].map(([e, t]) => ({ t, i: "vista", h: orden({ t: "vista", eje: e }) })) });
+    l.push({ t: "Plano", i: "plano", puesto: grande(), h: () => planoGrande(!grande()) });
+    if (S.puede.medidas) l.push({ t: "Medidas", i: "medidas", puesto: !!S.med, h: orden({ t: "medidas", si: S.med ? 0 : 1 }) });
+    if (S.puede.cuad) l.push({ t: "Malla", i: "malla", puesto: !!S.cuad, h: orden({ t: "cuad", si: S.cuad ? 0 : 1 }) });
+    if (S.puede.maniobras) { const m = S.man.hay ? S.man.tipo || "otra" : "", man = (tipo, t) => ({ t, i: "maniobras", puesto: m === tipo, h: orden({ t: "maniobra", tipo: m === tipo ? "" : tipo }) });
+      l.push({ t: "Maniobras", i: "maniobras", sub: [{ t: "¿Cabe? Calcular", i: "calcular", h: orden({ t: "calcula" }) }, man("giro", "Círculo de giro"), man("linea", "Aparcar en línea"), man("calle", "Dar la vuelta"), { t: "Coche a su sitio", i: "sitio", h: orden({ t: "coche", casa: 1 }) }] }); }
+    if (S.puede.aparcar) { const ap = (tipo, t) => ({ t, i: "plazas", puesto: S.apar === tipo, h: orden({ t: "aparca", tipo: S.apar === tipo ? "" : tipo }) });
+      l.push({ t: "Aparcam.", i: "plazas", sub: [ap("bateria", "En batería"), ap("linea", "En línea"), ap("espiga", "En espiga"), ap("garaje", "Garaje"), { t: "Quitarlo", i: "borrar", apagado: !S.apar, h: orden({ t: "aparca", tipo: "" }) }] }); }
+    l.push({ t: "Elegido", i: "elegido", apagado: !hay, sub: [{ t: "Girar ⟲", i: "girar", h: () => giraElegida(Math.PI / 12) }, { t: "Girar ⟳", i: "girar", h: () => giraElegida(-Math.PI / 12) }, { t: "Duplicar", i: "duplicar", apagado: obj, h: () => canal.manda({ t: "copia", k: elegida }) }, { t: obj ? "A su sitio" : "Quitar", i: "borrar", h: quitaElegida }] });
+    l.push({ t: "Deshacer", i: "deshacer", h: orden({ t: "deshace", d: -1 }) }, { t: "Rehacer", i: "rehacer", h: orden({ t: "deshace", d: 1 }) });
+    if (S.puede.demo) l.push({ t: "Demo", i: "demo", h: () => { if (confirm("La demostración enseña el visor sola y, al acabar, quita las figuras que haya puestas. ¿Empezar?")) canal.manda({ t: "demo", si: 1 }); } });
+    l.push({ t: "Enlace", i: "enlace", h: abreEnlace }); return l;
+  }
+
   let pedido = false; function pinta() { if (pedido) return; pedido = true; requestAnimationFrame(() => { pedido = false; pintaPlano(); pintaBola(); }); }
   window.addEventListener("resize", pinta); ponZoom(); botones(); pintaEstado(); pinta();
   canal = abreCanal({ sala, papel: "mando", via, recibe, estado: alEstado });
-  window.__mando = { S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
+  window.__mando = { fan: () => fan, itemsMas, itemsMenu, planoGrande, S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
 }
