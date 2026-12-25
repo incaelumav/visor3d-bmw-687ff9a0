@@ -61,6 +61,14 @@ const ESTILO = `
   background: rgba(20, 23, 26, 0.82); border: 1px solid var(--linea); border-radius: 6px; padding: 2px 6px; }
 .refEtq.choca { background: #b3261e; color: #fff; border-color: #ff8a80; }
 .refEtq.cota { border-color: var(--acento); color: var(--acento); font-variant-numeric: tabular-nums; }
+.refEtq.fina { font-size: 11px; padding: 1px 6px; background: rgba(20, 23, 26, 0.72); border-color: rgba(255, 178, 36, 0.55); }
+.refEtq.grados { border: none; background: none; padding: 0; color: var(--acento); font: 600 12px var(--cuerpo); text-shadow: 0 0 4px #000, 0 0 2px #000; }
+#vistas button[data-vista] { display: none !important; }          /* frontal, lateral, trasera y desde arriba se eligen ya en la bola de vista */
+#refMenu { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 2px; min-width: 190px; padding: 6px; background: rgba(20, 23, 26, 0.97); border: 1px solid var(--linea); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+#refMenu[hidden] { display: none; } #refMenu b { font: 600 12px var(--cuerpo); color: var(--tenue); padding: 2px 8px 4px; }
+#refMenu button { min-height: 30px; padding: 4px 8px; text-align: left; font: 500 13px var(--cuerpo); border: none; border-radius: 8px; background: none; color: var(--texto); cursor: pointer; }
+#refMenu button:hover { background: rgba(255, 255, 255, 0.08); } #refMenu button.quita { color: #ff8a80; }
+.refPalo { position: absolute; left: 0; top: 0; height: 1px; background: rgba(255, 178, 36, 0.75); transform-origin: 0 50%; pointer-events: none; } .refPalo[hidden] { display: none; }
 .refEtq.elegida { border-color: var(--acento); }
 #refBola { position: fixed; right: 12px; top: 44px; z-index: 13; width: 136px; height: 136px; touch-action: none; user-select: none; -webkit-user-select: none; }
 #refBola canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
@@ -931,6 +939,7 @@ export async function iniciaReferencias(v) {
     if (!conPlano) return;
     const g = lienzoPlano.getContext("2d"), W = lienzoPlano.width, Hh = lienzoPlano.height; g.clearRect(0, 0, W, Hh);
     let x0 = -OBJ.largo / 2 - 1, x1 = OBJ.largo / 2 + 1, z0 = -OBJ.ancho / 2 - 1, z1 = OBJ.ancho / 2 + 1;
+    { const rr = Math.hypot(OBJ.largo, OBJ.ancho) / 2 + 0.6; x0 = Math.min(x0, pose.x - rr); x1 = Math.max(x1, pose.x + rr); z0 = Math.min(z0, pose.z - rr); z1 = Math.max(z1, pose.z + rr); }      // el objeto, esté donde esté, cabe siempre en el plano
     for (const c of cosas) { const r = radioDe(c); x0 = Math.min(x0, c.x - r - 0.3); x1 = Math.max(x1, c.x + r + 0.3); z0 = Math.min(z0, c.z - r - 0.3); z1 = Math.max(z1, c.z + r + 0.3); }
     if (!arrPlano) { planoEsc = Math.min(W / (x1 - x0), Hh / (z1 - z0)) * planoZoom; planoC = [(x0 + x1) / 2, (z0 + z1) / 2]; }
     const px = (x) => W / 2 + (x - planoC[0]) * planoEsc, pz = (z) => Hh / 2 + (z - planoC[1]) * planoEsc, paso = (OBJ.largo > 2.5 ? 1 : 0.5) * (planoEsc < 9 ? 5 : 1);
@@ -1018,6 +1027,21 @@ export async function iniciaReferencias(v) {
     }
     if (arrPlano) { arrPlano = null; pintaPanel(); } };
   lienzoPlano.addEventListener("pointerup", sueltaPlano); lienzoPlano.addEventListener("pointercancel", sueltaPlano);
+  const menuPlano = Object.assign(document.createElement("div"), { id: "refMenu", hidden: true }); document.body.appendChild(menuPlano);
+  addEventListener("pointerdown", (e) => { if (!menuPlano.hidden && !menuPlano.contains(e.target)) menuPlano.hidden = true; }, true); addEventListener("keydown", (e) => { if (e.key === "Escape") menuPlano.hidden = true; });
+  lienzoPlano.addEventListener("contextmenu", (e) => {               // botón derecho en el plano: girar o devolver a su sitio lo que hay debajo (el objeto escaneado, si no hay otra cosa)
+    e.preventDefault(); e.stopPropagation(); const [x, z] = aPlano(e); let c = null, dm = Infinity;
+    for (const o of cosas) { if (o.oculta || o.def.suelo || o.deEscena) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < radioDe(o) + 0.15 && d < dm) { dm = d; c = o; } }
+    const op = [], nom = c ? c.def.nombre : (ESCOCHE ? "El coche" : "El objeto");
+    const gira = (d) => { if (c) { giraUna(c, d * Math.PI / 180); situa(c); pintaPanel(); } else colocaCoche(pose.x, pose.z, pose.g * 180 / Math.PI + d); };
+    if (c ? !c.fija : puedeManiobrar) op.push(["Girar 15° a la izquierda", () => gira(15), true], ["Girar 15° a la derecha", () => gira(-15), true], ["Girar 90°", () => gira(-90), true]);
+    if (!c && puedeManiobrar) op.push(["Volver a su sitio", () => { quitaManiobra(); pintaPlano(); }]);
+    if (c && !c.fija) op.push(["Ponerlo junto al " + (ESCOCHE ? "coche" : "objeto"), () => lleva(c, "lado")], ["Quitar", () => quita(c)]);
+    op.push(["Centrar el plano", () => { planoZoom = 1; pintaPlano(); }]);
+    menuPlano.textContent = ""; menuPlano.append(Object.assign(document.createElement("b"), { textContent: nom }));
+    for (const [tx, hace, sigue] of op) { const b = Object.assign(document.createElement("button"), { type: "button", textContent: tx }); if (tx === "Quitar") b.className = "quita"; b.addEventListener("click", () => { hace(); if (!sigue) menuPlano.hidden = true; }); menuPlano.append(b); }
+    menuPlano.hidden = false; const r = menuPlano.getBoundingClientRect(); menuPlano.style.left = Math.max(6, Math.min(innerWidth - r.width - 6, e.clientX - r.width + 10)) + "px"; menuPlano.style.top = Math.max(6, Math.min(innerHeight - r.height - 6, e.clientY + 6)) + "px";
+  });
 
   // ---------- Arrastrar en el 3D: primera manera de colocar ----------
   const rayo = new THREE.Raycaster(), ndc = new THREE.Vector2(), planoSuelo = new THREE.Plane(), pto = new THREE.Vector3(); let arr = null;
@@ -1247,13 +1271,13 @@ export async function iniciaReferencias(v) {
   const RrM = puedeManiobrar ? Math.sqrt(Math.pow(FM.giro / 2, 2) - FM.batalla * FM.batalla) - FM.viaDel / 2 : 0;     // radio que describe el centro del eje trasero
   // Dónde está el coche (lo siguen las cotas) y cuánto llevan giradas las ruedas (se saca de cómo cambia el rumbo al avanzar)
   const ejesG = new THREE.Group(); ejesG.visible = false; raiz.add(ejesG); let volante = 0; const ruedasL = [];
-  const etqRuedas = Object.assign(document.createElement("div"), { className: "refEtq cota", hidden: true }); etqs.appendChild(etqRuedas);
+  const etqGrados = () => { const e = Object.assign(document.createElement("div"), { className: "refEtq grados", hidden: true }); etqs.appendChild(e); return e; };      // el numerito de grados de cada rueda
   if (puedeManiobrar) {
     const seg = (a, b, color, raya) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), linea(color, raya)); l.computeLineDistances(); l.renderOrder = 67; return l; };
     const xd = xtM + FM.batalla, vt = (FM.viaTras || FM.viaDel) / 2, vd = FM.viaDel / 2, y = 0.035;
     ejesG.add(seg(V3(xtM, y, -vt - 0.35), V3(xtM, y, vt + 0.35), "#aeb6bd", 0.08), seg(V3(xd, y, -vd - 0.35), V3(xd, y, vd + 0.35), "#aeb6bd", 0.08));        // los dos ejes
     for (const s of [1, -1]) { ejesG.add(seg(V3(xd - 0.2, y, s * vd), V3(xd + 1.5, y, s * vd), "#aeb6bd", 0.06));                                              // hacia dónde iría recta
-      const g = new THREE.Group(); g.position.set(xd, 0, s * vd); g.add(seg(V3(-0.75, y, 0), V3(1.6, y, 0), "#ffb224", 0.1)); ejesG.add(g); ruedasL.push({ g, s }); }      // hacia dónde apunta la rueda
+      const g = new THREE.Group(); g.position.set(xd, 0, s * vd); g.add(seg(V3(-0.75, y, 0), V3(1.6, y, 0), "#ffb224", 0.1)); ejesG.add(g); ruedasL.push({ g, s, a: 0, e: etqGrados() }); }      // hacia dónde apunta la rueda
   }
   function mueveC(x, z, g) {
     const fx = Math.cos(pose.g), fz = -Math.sin(pose.g), s = (x - pose.x) * fx + (z - pose.z) * fz; let dg = g - pose.g; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI;
@@ -1262,8 +1286,7 @@ export async function iniciaReferencias(v) {
     // ángulo de cada rueda delantera (la de dentro de la curva gira más): a la derecha, positivo
     const f = volante, R = Math.abs(f) > 0.03 ? RrM / Math.abs(f) : Infinity, ang = (s2) => (R === Infinity ? 0 : FM.ruedaDentro ? f * (Math.sign(f) * s2 > 0 ? FM.ruedaDentro : FM.ruedaFuera) * Math.PI / 180      // con los ángulos de fábrica si la ficha los trae
       : Math.sign(f) * Math.atan(FM.batalla / (R - Math.sign(f) * s2 * FM.viaDel / 2)));
-    let txt = []; for (const r of ruedasL) { const a = ang(r.s); r.g.rotation.y = -a; txt.push(Math.round(Math.abs(a) * 180 / Math.PI) + "°"); }
-    const t2 = Math.abs(f) < 0.03 ? "Ruedas rectas" : "Ruedas giradas a la " + (f * ladoManSigno() > 0 ? "derecha" : "izquierda") + ": " + txt.join(" y "); if (etqRuedas.textContent !== t2) { etqRuedas.textContent = t2; etqRuedas._w = 0; }
+    for (const r of ruedasL) { const a = ang(r.s); r.g.rotation.y = -a; r.a = a; const tx = Math.round(Math.abs(a) * 180 / Math.PI) + "°"; if (r.e.textContent !== tx) { r.e.textContent = tx; r.e._w = 0; } }
     v.mueve(x, z, g, drv ? volante : undefined); if (conPlano) pintaPlano(); roces();      // conduciendo, la página recibe también el volante (para las ruedas)
   }
   let volanteFijo = 0;                                               // dirección puesta a mano desde la página (mando "Dirección"), de -1 a 1
@@ -1286,7 +1309,23 @@ export async function iniciaReferencias(v) {
   let ladoMan = 1;                                                // 1: bordillo (o giro) a la derecha del coche; -1: lo mismo visto en espejo, al otro lado
   function poseEje(rx, rz, psi) { mueveC(rx - xtM * Math.cos(psi), ladoMan * (rz - xtM * Math.sin(psi)), -ladoMan * psi); }           // coloca el coche a partir de su eje trasero y su rumbo
   function circulo(cx, cz, r, raya, color = "#ffb224") { const p = []; for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2; p.push(V3(cx + Math.cos(a) * r, 0.012, cz + Math.sin(a) * r)); } const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(p), linea(color, raya)); l.computeLineDistances(); l.renderOrder = 65; man.add(l); }
-  function rotulo(x, y, z, texto) { const e = Object.assign(document.createElement("div"), { className: "refEtq cota", textContent: texto }); etqs.appendChild(e); etqMan.push({ e, p: V3(x, y, z) }); }
+  function rotulo(x, y, z, texto) { const e = Object.assign(document.createElement("div"), { className: "refEtq cota fina", textContent: texto }), palo = Object.assign(document.createElement("div"), { className: "refPalo" }); etqs.append(palo, e); etqMan.push({ e, palo, p: V3(x, y, z) }); }
+  let cajaP = null;                                                 // el recuadro que ocupa el objeto en pantalla, una vez por fotograma
+  function cajaPantalla() {
+    if (cajaP) return cajaP; const cg = Math.cos(pose.g), sg = Math.sin(pose.g); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const lx of [-OBJ.largo / 2, OBJ.largo / 2]) for (const lz of [-OBJ.ancho / 2, OBJ.ancho / 2]) for (const y of [0, OBJ.alto]) { pp.set((pose.x + lx * cg + lz * sg) * M, y * M, (pose.z - lx * sg + lz * cg) * M).project(camara); const sx = (pp.x + 1) / 2 * innerWidth, sy = (1 - pp.y) / 2 * innerHeight; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
+    return (cajaP = [x0, y0, x1, y1]);
+  }
+  function ponRotulo(q) {                                           // el rótulo sale del objeto: arriba o abajo de su recuadro, con un palito hasta el punto del que habla
+    pp.set(q.p.x * M, q.p.y * M, q.p.z * ladoMan * M).project(camara); if (pp.z > 1 || Math.abs(pp.x) > 1.15 || Math.abs(pp.y) > 1.15) { q.e.hidden = q.palo.hidden = true; return; }
+    q.e.hidden = false; if (!q.e._w) q.e._w = q.e.offsetWidth; const ax = (pp.x + 1) / 2 * innerWidth, ay = (1 - pp.y) / 2 * innerHeight, w = (q.e._w || 120) / 2 + 3, c = cajaPantalla(), arriba = 104, abajo = innerHeight - 160;
+    let sx = Math.max(w + 6, Math.min(innerWidth - w - 6, ax)), sy = ay - 44;
+    if (sx + w > c[0] - 8 && sx - w < c[2] + 8 && sy + 12 > c[1] - 8 && sy - 12 < c[3] + 8) sy = (ay - c[1] < c[3] - ay || c[3] + 22 > abajo) && c[1] - 22 > arriba ? c[1] - 22 : c[3] + 22;      // caería sobre el objeto: por encima o por debajo de él
+    sy = Math.max(arriba, Math.min(abajo, sy)); let n = 0; const dir = sy < ay ? -1 : 1;
+    while (n++ < 10 && puestas.some((p) => Math.abs(p[0] - sx) < p[2] + w && Math.abs(p[1] - sy) < 23)) sy += 23 * dir;
+    puestas.push([sx, sy, w]); q.e.style.transform = "translate(-50%, -50%) translate(" + sx.toFixed(1) + "px, " + sy.toFixed(1) + "px)";
+    const dx = sx - ax, dy = sy - ay, L = Math.hypot(dx, dy); q.palo.hidden = L < 16; q.palo.style.width = L.toFixed(1) + "px"; q.palo.style.transform = "translate(" + ax.toFixed(1) + "px, " + ay.toFixed(1) + "px) rotate(" + Math.atan2(dy, dx).toFixed(4) + "rad)";
+  }
   // Conducir a mano: el coche avanza o retrocede con el volante donde se ponga (hasta el tope real), y deja su rastro en el suelo.
   let drv = null; const teclas = {};
   function conduce(si) {
@@ -1323,7 +1362,7 @@ export async function iniciaReferencias(v) {
   function colocaCoche(x, z, grados) {                               // lleva el coche del visor a otro sitio (metros y grados), para encajarlo
     if (!puedeManiobrar) return; if (maniobra && maniobra.tipo !== "colocado") quitaManiobra();
     if (!maniobra) { ladoMan = 1; man.scale.z = 1; maniobra = { tipo: "colocado", paso: null, queda: true, dur: 0, t0: 0 }; alcanceMan = Math.max(alcanceMan, 14); if (v.amplia) v.amplia(alcanceMan); }
-    mueveC(x, z, grados * Math.PI / 180); pide();
+    mueveC(x, z, grados * Math.PI / 180); mandos.target.set(x * M, mandos.target.y, z * M); mandos.update(); pide();
   }
   const APARCA = [["bateria", "En batería"], ["linea", "En línea"], ["espiga", "En espiga"], ["garaje", "Plaza de garaje"]];
   function montaAparcamiento(tipo) {                                 // plazas pintadas, coches vecinos y bordillos alrededor del coche del visor
@@ -1343,11 +1382,12 @@ export async function iniciaReferencias(v) {
     pintaPanel(); pintaBotonesMan(); pide();
   }
   function quitaManiobra() {
+    if (maniobra && maniobra.tipo === "colocado") { mandos.target.set(0, mandos.target.y, 0); mandos.update(); }
     drv = null; for (const c of cosas) c.toca = false; rozando = [];
     maniobra = null; alcanceMan = 0; if (puedeManiobrar) mueveC(0, 0, 0); if (v.amplia) v.amplia(0); edificios.length = 0;
     for (const c of cosas.filter((c) => c.deEscena)) quita(c);
     while (man.children.length) { const o = man.children[0]; man.remove(o); o.traverse((q) => { if (q.geometry) q.geometry.dispose(); if (q.material) for (const m of [].concat(q.material)) if (m.map) { m.map.dispose(); m.dispose(); } }); }
-    for (const q of etqMan) q.e.remove(); etqMan.length = 0; med.visible = conMedidas; pide(); pintaBotonesMan();
+    for (const q of etqMan) { q.e.remove(); q.palo.remove(); } etqMan.length = 0; med.visible = conMedidas; pide(); pintaBotonesMan();
   }
   const suave = (u) => u * u * (3 - 2 * u);
   // --- Cambio de sentido en una calle: ¿da la vuelta de una vez?, ¿en cuántas maniobras? ---
@@ -1546,17 +1586,17 @@ export async function iniciaReferencias(v) {
     const aro = (f) => { for (let i = 0; i < 48; i++) { const a = f(i / 48 * Math.PI * 2), b = f((i + 1) / 48 * Math.PI * 2), p = pr(a[0], a[1], a[2]), q = pr(b[0], b[1], b[2]); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.strokeStyle = "rgba(232, 237, 242, " + (p[2] + q[2] > 0 ? 0.34 : 0.1) + ")"; g.stroke(); } };
     g.lineWidth = dpr * 0.8; aro((a) => [Math.cos(a), 0, Math.sin(a)]); aro((a) => [fX * Math.cos(a), Math.sin(a), fZ * Math.cos(a)]); aro((a) => [-fZ * Math.cos(a), Math.sin(a), fX * Math.cos(a)]);
     // la escena en pequeño
-    let alc = Math.max(3, Math.hypot(pose.x, pose.z) + OBJ.largo * 0.6); for (const c of cosas) if (!c.oculta && !c.def.suelo && !c.deEscena) alc = Math.max(alc, Math.hypot(c.x, c.z) + radioDe(c));
+    let alc = Math.max(3, OBJ.largo * 0.6); for (const c of cosas) if (!c.oculta && !c.def.suelo && !c.deEscena) alc = Math.max(alc, Math.hypot(c.x - pose.x, c.z - pose.z) + radioDe(c));      // todo se mide desde el objeto, que es el centro de la bola
     const k = 0.9 / Math.min(alc, 14);
-    const caja3 = (x, z, gi, x0, x1, z0, z1, alto, color, ancho) => { const cg = Math.cos(gi), sg = Math.sin(gi), P = (lx, y, lz) => pr((x + lx * cg + lz * sg) * k, y * k, (z - lx * sg + lz * cg) * k);
+    const caja3 = (x, z, gi, x0, x1, z0, z1, alto, color, ancho) => { const cg = Math.cos(gi), sg = Math.sin(gi), P = (lx, y, lz) => pr((x - pose.x + lx * cg + lz * sg) * k, y * k, (z - pose.z - lx * sg + lz * cg) * k);
       const es = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], ab = es.map((q) => P(q[0], 0, q[1])), ar = es.map((q) => P(q[0], alto, q[1]));
       g.strokeStyle = color; g.lineWidth = dpr * ancho; g.beginPath(); for (const cara of [ab, ar]) { g.moveTo(cara[3][0], cara[3][1]); for (const p of cara) g.lineTo(p[0], p[1]); } for (let i = 0; i < 4; i++) { g.moveTo(ab[i][0], ab[i][1]); g.lineTo(ar[i][0], ar[i][1]); } g.stroke();
       g.beginPath(); g.moveTo(ab[3][0], ab[3][1]); for (const p of ab) g.lineTo(p[0], p[1]); g.fillStyle = color; g.globalAlpha = 0.22; g.fill(); g.globalAlpha = 1; };
     for (const c of cosas) { if (c.oculta || c.def.suelo || c.deEscena) continue; const eleg = sel.includes(c), col = colorDe(c) || (eleg ? "#ffffff" : "#9fb6d0");      // con su color de grupo o de marca; lo elegido, más grueso
       if (c.def.esCoche || radioDe(c) > 0.7) caja3(c.x, c.z, c.giro, c.caja.min.x, c.caja.max.x, c.caja.min.z, c.caja.max.z, c.caja.max.y, col, eleg ? 1.8 : 0.9);
-      else { const a = pr(c.x * k, c.y * k, c.z * k), b = pr(c.x * k, (c.y + c.caja.max.y) * k, c.z * k); g.strokeStyle = col; g.lineWidth = dpr * (eleg ? 2.2 : 1.2); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.beginPath(); g.arc(b[0], b[1], dpr * (eleg ? 3 : 2.1), 0, Math.PI * 2); g.fillStyle = col; g.fill(); } }
+      else { const a = pr((c.x - pose.x) * k, c.y * k, (c.z - pose.z) * k), b = pr((c.x - pose.x) * k, (c.y + c.caja.max.y) * k, (c.z - pose.z) * k); g.strokeStyle = col; g.lineWidth = dpr * (eleg ? 2.2 : 1.2); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.beginPath(); g.arc(b[0], b[1], dpr * (eleg ? 3 : 2.1), 0, Math.PI * 2); g.fillStyle = col; g.fill(); } }
     caja3(pose.x, pose.z, pose.g, -OBJ.largo / 2, OBJ.largo / 2, -OBJ.ancho / 2, OBJ.ancho / 2, OBJ.alto, "#ffb224", 1.3);
-    { const cg = Math.cos(pose.g), sg = Math.sin(pose.g), p = pr((pose.x + OBJ.largo * 0.5 * fX * cg) * k, OBJ.alto * 0.5 * k, (pose.z + OBJ.largo * 0.5 * fZ) * k); if (!pose.g) { g.beginPath(); g.arc(p[0], p[1], dpr * 2.4, 0, Math.PI * 2); g.fillStyle = "#ffb224"; g.fill(); } }      // un punto en el frente del objeto
+    { const cg = Math.cos(pose.g), sg = Math.sin(pose.g), p = pr((OBJ.largo * 0.5 * fX * cg) * k, OBJ.alto * 0.5 * k, (OBJ.largo * 0.5 * fZ) * k); if (!pose.g) { g.beginPath(); g.arc(p[0], p[1], dpr * 2.4, 0, Math.PI * 2); g.fillStyle = "#ffb224"; g.fill(); } }      // un punto en el frente del objeto
     // los cinco puntos de los ejes: primero los de detrás
     const ps = EJESB.map((q, i) => ({ i, p: pr(q[1], q[2], q[3]) })).sort((a, b) => a.p[2] - b.p[2]); pomosB = [];
     for (const { i, p } of ps) { const cerca = p[2] > -0.15, r = W * (cerca ? 0.072 : 0.056) * (i === sobreB ? 1.18 : 1), col = EJESB[i][4];
@@ -1567,14 +1607,15 @@ export async function iniciaReferencias(v) {
   }
   function coloca() {
     pintaBola();
-    pasoManiobra(); alcanceCamara(); puestas.length = 0; ponAro();
+    pasoManiobra(); alcanceCamara(); puestas.length = 0; cajaP = null; ponAro();
     if (cuadro) cuadro.visible = conCuadro;
     if (edificios.length) { const cz = camara.position.z / M, alto = camara.position.y / M > 22; for (const e of edificios) e.g.visible = alto || (e.lado > 0 ? cz < e.z : cz > e.z); }
     for (const c of cosas) { const ver = !c.oculta && (c === elegida || c.toca || (conMedidas && !c.deEscena)) && !c.def.suelo; c.etq.classList.toggle("choca", !!c.toca); if (ver) { const tx = (c.toca ? "Toca · " : "") + c.def.nombre + " · " + medidaDe(c); if (c.etq.textContent !== tx) { c.etq.textContent = tx; c.etq._w = 0; } } c.etq.classList.toggle("elegida", c === elegida); ponEtq(c.etq, c.x, c.y + c.caja.max.y + (OBJ.largo > 2.5 ? 0.14 : 0.07), c.z, ver); }
     const cg = Math.cos(pose.g), sg = Math.sin(pose.g);          // las cotas van con el coche cuando se mueve
     for (const c of cotas) { if (conMedidas && !(c.oculta && c.e.style.opacity !== "0")) ponEtq(c.e, pose.x + c.p.x * cg + c.p.z * sg, c.p.y, pose.z - c.p.x * sg + c.p.z * cg, !c.oculta || !c.l || c.l.visible); else c.e.hidden = true; }
-    const verEjes = (!!maniobra && maniobra.tipo !== "colocado") || (conMedidas && Math.abs(volante) > 0.03); ejesG.visible = verEjes; if (verEjes) ponEtq(etqRuedas, pose.x + (xtM + FM.batalla) * cg, 0.9, pose.z - (xtM + FM.batalla) * sg, true); else etqRuedas.hidden = true;
-    for (const c of etqMan) ponEtq(c.e, c.p.x, c.p.y, c.p.z * ladoMan, true);
+    const verEjes = (!!maniobra && maniobra.tipo !== "colocado") || (conMedidas && Math.abs(volante) > 0.03); ejesG.visible = verEjes;
+    for (const r of ruedasL) { if (!verEjes || Math.abs(r.a) < 0.012) { r.e.hidden = true; continue; } const lx = xtM + FM.batalla + 1.78 * Math.cos(r.a), lz = r.s * FM.viaDel / 2 + 1.78 * Math.sin(r.a); ponEtq(r.e, pose.x + lx * cg + lz * sg, 0.04, pose.z - lx * sg + lz * cg, true); }
+    for (const c of etqMan) ponRotulo(c);
   }
   if (new URLSearchParams(location.search).has("medidas")) medidas(true);
   const pre = new URLSearchParams(location.search).get("ref");     // ?ref=hombre,mujer,maleta_cabina pone esas referencias al cargar
