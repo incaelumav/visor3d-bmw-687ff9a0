@@ -1219,6 +1219,17 @@ function mideRitmo(ahora) {
 }
 mandos.addEventListener("change", () => pide());
 for (const tipo of ["pointerdown", "pointerup", "wheel", "keydown"]) window.addEventListener(tipo, () => pide(), { capture: true, passive: true });
+// ---------- Referencias de tamaño y modo medidas ----------
+// Todo está en referencias.js (lo comparte con el coche) y sus medidas en referencias_datos.js. La escena del flycase ya va en metros.
+let refs = null;
+import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, camara, mandos, lienzo, pide, MOVIL, metro: 1, botones: document.getElementById("vistas"),
+  libre: () => !caminando, enZona: () => !!zona,
+  objeto: { nombre: "Flycase", tipo: "caja", largo: MODELO.largo, ancho: MODELO.ancho, alto: MODELO.alto,
+    ficha: { nota: "Medidas sacadas del 3D suponiendo que la caja mide 1,20 m de largo: falta medirla de verdad para ajustar la escala." } }
+})).then((r) => { refs = r; window.__visor.refs = r; }).catch((err) => console.warn("Sin referencias de tamaño:", err));
+
+// "Demostración": el visor se enseña solo siguiendo un guion (demo.js). Con ?demo en la dirección empieza sin tocar nada.
+import("./demo.js").then((m) => { window.__visor.demo = m.iniciaDemo({ THREE, camara, mandos, lienzo, pide, botones: document.getElementById("vistas"), metro: 1, tapa: () => tapa, objeto: { tipo: "caja", largo: MODELO.largo, alto: MODELO.alto } }); }).catch((err) => console.warn("Sin demostración:", err));
 const reloj = new THREE.Clock();
 renderer.setAnimationLoop((ahora) => {
   const dt = Math.min(reloj.getDelta(), 0.1);
@@ -1235,6 +1246,7 @@ renderer.setAnimationLoop((ahora) => {
   pinta();
   colocaZonas();
   if (fotos) fotos.coloca();
+  if (refs) refs.coloca();
   mideRitmo(ahora);
 });
 </script>

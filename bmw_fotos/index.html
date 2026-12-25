@@ -75,6 +75,7 @@ body.caminando #vistas button[data-vista], body.caminando #giro { display: none;
 #escenarios::-webkit-scrollbar { display: none; }
 #escenarios button { pointer-events: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; white-space: nowrap; border-radius: 999px; flex: none; }
 [hidden] { display: none !important; }
+body.maniobra #zonas { visibility: hidden; }       /* mientras el coche maniobra, sus círculos se esconden */
 </style>
 <script type="importmap">
 {
@@ -1088,6 +1089,26 @@ import("./fotos.js").then((m) => m.iniciaFotos({ THREE, escena, camara, mandos, 
   ayuda: (texto) => { if (!caminando) ayuda.textContent = texto || AYUDA_NORMAL; }
 })).then((f) => { fotos = f; window.__visor.fotos = f; }).catch((err) => console.warn("Sin fotos reales:", err));
 
+// ---------- Referencias de tamaño, modo medidas y coche de comparación ----------
+// Todo está en referencias.js (lo comparte con el flycase) y sus medidas en referencias_datos.js. Aquí solo se le dice cuánto mide este coche.
+// El modelo no está en metros: midiendo sus puntos, 4,08 unidades de largo son los 4,52 m de la ficha (0,90 unidades por metro).
+let refs = null;
+// Para las maniobras el coche tiene que poder moverse: sus dos versiones (ligera y densa) cuelgan de un grupo que se desplaza y gira.
+const movil = new THREE.Group(); escena.add(movil); movil.add(grupos.solo, grupos.detalle);
+function mueveCoche(x, z, giro) {                     // en metros y radianes, respecto a su sitio
+  movil.position.set(x * 0.9, 0, z * 0.9); movil.rotation.y = giro;
+  document.body.classList.toggle("maniobra", !!(x || z || giro)); pide();
+}
+import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, camara, mandos, lienzo, pide, MOVIL, metro: 0.9, botones: document.getElementById("vistas"),
+  libre: () => !caminando && !anim, enZona: () => !!zona, mueve: mueveCoche,
+  objeto: { nombre: "BMW Serie 3 (E90, 2005-2008)", tipo: "coche", largo: 4.52, ancho: 1.817, alto: 1.421,
+    ficha: { largo: 4.52, ancho: 1.817, anchoEspejos: 2.013, alto: 1.421, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, libre: 0.142, maletero: 460, giro: 11.0, rueda: 0.632, neumatico: "205/55 R16",
+      altoCapo: 0.85, sueloMaletero: 0.5, fondoMaletero: 1.0, altoMaletero: 0.5, repuesto: { hay: false, texto: "no lleva. De serie monta neumáticos que ruedan pinchados (runflat)." },
+      nota: "Medidas de la ficha del E90 berlina. El 3D está puesto a esa escala." } }
+})).then((r) => { refs = r; window.__visor.refs = r; }).catch((err) => console.warn("Sin referencias de tamaño:", err));
+
+// "Demostración": el visor se enseña solo siguiendo un guion (demo.js). Con ?demo en la dirección empieza sin tocar nada.
+import("./demo.js").then((m) => { window.__visor.demo = m.iniciaDemo({ THREE, camara, mandos, lienzo, pide, botones: document.getElementById("vistas"), metro: 0.9, objeto: { tipo: "coche", largo: 4.52, alto: 1.421 } }); }).catch((err) => console.warn("Sin demostración:", err));
 const reloj = new THREE.Clock();
 renderer.setAnimationLoop((ahora) => {
   const dt = Math.min(reloj.getDelta(), 0.1);
@@ -1104,6 +1125,7 @@ renderer.setAnimationLoop((ahora) => {
   pinta();
   colocaZonas();
   if (fotos) fotos.coloca();
+  if (refs) refs.coloca();
   mideRitmo(ahora);
 });
 </script>
