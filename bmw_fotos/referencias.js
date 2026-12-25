@@ -113,6 +113,7 @@ body.caminando #refBola { display: none; }
 #refTira .sub .red button, #refTira.izq .sub .red button { width: 46px; height: 46px; min-height: 0; padding: 0; justify-content: center; border: 1px solid var(--linea); border-radius: 50%; background: rgba(255, 255, 255, 0.04); overflow: hidden; font-size: 11px; }
 #refTira .sub .red button img { width: 38px; height: 38px; object-fit: contain; pointer-events: none; }
 #refTira .sub .red button:hover { border-color: var(--acento); background: rgba(255, 178, 36, 0.14); }
+#refPanel small.credito { display: block; margin: -2px 0 6px; color: var(--tenue); font-size: 11px; line-height: 1.3; }
 .refEtq.previa { border-style: dashed; opacity: 0.92; }
 #refTira .abanico .bola { position: absolute; left: calc(var(--x) - 17px); top: calc(50% + var(--y) - 17px); width: 34px; height: 34px; padding: 0; justify-content: center; border: 1px solid var(--linea); border-radius: 50%; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
 #refTira .abanico .bola span { position: absolute; left: 40px; padding: 2px 8px; border-radius: 8px; background: rgba(20, 23, 26, 0.95); color: var(--texto); border: 1px solid var(--linea); }
@@ -534,12 +535,26 @@ export async function iniciaReferencias(v) {
     }
     return g;
   }
-  const HACE = { contenedorISO, vehiculo, persona, perro, maleta, mochila, sillaInfantil, portabebe, carrito, buzon, banco, papelera, bolardo, senal, farola, contenedor, parquimetro, bici, patinete, carroCompra, pale, cajaCarton, bombona, packAgua, nevera, balon, sombrilla, plaza, mueble, coche };
+  // Coches con modelo 3D de verdad (GLB a escala, hechos por otros autores con licencia CC BY): se cargan una vez y se copian.
+  const glbs = new Map(), glbListos = new Map(); let lucesModelo = false;
+  const luces = (donde) => { const h = new THREE.HemisphereLight(0xffffff, 0x4a525c, 1.5), d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(3, 6, 4); donde.add(h, d); };      // solo alumbran a estos modelos: lo demás va con colores planos
+  function modelo(o) {
+    const g = new THREE.Group(), hueco = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([V3(-o.largo / 2, 0, -o.ancho / 2), V3(o.largo / 2, o.alto, o.ancho / 2)]), new THREE.LineBasicMaterial({ visible: false })); g.add(hueco);      // guarda el sitio y el tamaño mientras llega el modelo
+    if (!lucesModelo) { lucesModelo = true; luces(escena); }
+    const pone = (esc) => { const m = esc.clone(true), c = hueco.userData.cosa; if (o.vuelta) m.rotation.y = Math.PI; m.traverse((q) => { q.userData.cosa = c; }); g.add(m); if (c && cosas.includes(c)) estilo(c); pide(); };
+    if (glbListos.has(o.archivo)) { pone(glbListos.get(o.archivo)); return g; }
+    if (!glbs.has(o.archivo)) glbs.set(o.archivo, import("three/addons/loaders/GLTFLoader.js").then((m) => new m.GLTFLoader().loadAsync(new URL("../flycase/coches/" + o.archivo, import.meta.url).href)).then((r) => {
+      r.scene.traverse((q) => { if (!q.isMesh) return; const a = q.material, b = new THREE.MeshLambertMaterial({ color: a.color ? a.color.clone() : 0xffffff, map: a.map || null, transparent: !!a.transparent, opacity: a.opacity == null ? 1 : a.opacity, alphaTest: a.alphaTest || 0, side: a.side }); if (!b.map && Math.max(b.color.r, b.color.g, b.color.b) < 0.03) b.color.set(0x24272b); if (a.emissive && a.emissiveMap) { b.emissive = a.emissive.clone(); b.emissiveMap = a.emissiveMap; } q.material = b; });
+      glbListos.set(o.archivo, r.scene); for (const d of CATALOGO) if (d.opt && d.opt.archivo === o.archivo) minis.delete(d.id); setTimeout(() => { if (!previaC) pintaPanel(); }, 0); return r.scene; }));
+    glbs.get(o.archivo).then(pone).catch((err) => console.warn("No se pudo cargar el modelo", o.archivo, err));
+    return g;
+  }
+  const HACE = { modelo, contenedorISO, vehiculo, persona, perro, maleta, mochila, sillaInfantil, portabebe, carrito, buzon, banco, papelera, bolardo, senal, farola, contenedor, parquimetro, bici, patinete, carroCompra, pale, cajaCarton, bombona, packAgua, nevera, balon, sombrilla, plaza, mueble, coche };
 
   // ---------- Catálogo ----------
   const CATALOGO = [];
   for (const p of PERSONAS) CATALOGO.push({ id: p.id, cat: p.cat, nombre: p.nombre, medida: p.ajustable ? "estatura a elegir" : num(p.alto) + " m", forma: "persona", opt: { alto: p.alto, tipo: p.tipo }, ajustable: !!p.ajustable, nota: p.nota });
-  for (const c of COSAS) CATALOGO.push({ id: c.id, cat: c.cat, nombre: c.nombre, medida: c.medida, forma: c.forma, opt: c.opt, nota: c.nota, aMedida: !!c.aMedida, suelo: !!c.suelo, vehiculo: !!c.vehiculo, contenedor: !!c.contenedor, alza: c.alza || 0 });
+  for (const c of COSAS) CATALOGO.push({ id: c.id, cat: c.cat, nombre: c.nombre, medida: c.medida, forma: c.forma, opt: c.opt, nota: c.nota, aMedida: !!c.aMedida, suelo: !!c.suelo, vehiculo: !!c.vehiculo, contenedor: !!c.contenedor, alza: c.alza || 0, real: !!c.real });
   for (const c of COCHES) CATALOGO.push({ id: c.id, cat: "coches", nombre: c.nombre, medida: num(c.largo) + " × " + num(c.ancho) + " × " + num(c.alto) + " m", forma: "coche", opt: c, nota: c.nota, esCoche: true, cocheMedida: !!c.aMedida });
 
   // ---------- Lo que hay en escena ----------
@@ -738,7 +753,7 @@ export async function iniciaReferencias(v) {
     const bolas = [...ab.querySelectorAll(".bola")], n = bolas.length, act = subCat ? bolas.find((p) => p.dataset.k === subCat) : null; ab.classList.toggle("conSub", !!act);
     bolas.forEach((p, i) => { let x = p._x, y = p._y; p.classList.toggle("act", p === act); if (act) { if (p === act) { x = subPos.x; y = subPos.y; } else { x = 18; y = (i - (n - 1) / 2) * 27; } } p.style.setProperty("--x", x + "px"); p.style.setProperty("--y", y + "px"); });      // las demás se recogen pequeñas en una columna; la elegida se queda donde está el cursor
     if (!act) return;
-    const nomCat = CATS.find((q) => q[0] === subCat)[1], lista = CATALOGO.filter((d) => (JUNTA[d.cat] || d.cat) === subCat).sort((a, b) => (b.esCoche ? 1 : 0) - (a.esCoche ? 1 : 0));
+    const nomCat = CATS.find((q) => q[0] === subCat)[1], lista = CATALOGO.filter((d) => (JUNTA[d.cat] || d.cat) === subCat).sort((a, b) => (b.real ? 2 : b.esCoche ? 1 : 0) - (a.real ? 2 : a.esCoche ? 1 : 0));
     const sub = Object.assign(document.createElement("div"), { className: "sub" }), tit = Object.assign(document.createElement("b"), { textContent: nomCat }), red = Object.assign(document.createElement("div"), { className: "red" }); red.style.setProperty("--col", lista.length > 6 ? 4 : 3);
     for (const d of lista) { const b = Object.assign(document.createElement("button"), { type: "button" }), mini = miniatura(d); deCatalogo(b, d, mini); if (mini) b.append(Object.assign(document.createElement("img"), { src: mini, alt: d.nombre })); else b.textContent = d.nombre.slice(0, 3);
       b.addEventListener("pointerenter", () => { tit.textContent = d.nombre + " · " + d.medida; }); b.addEventListener("pointerleave", () => { tit.textContent = nomCat; }); red.append(b); }
@@ -840,7 +855,8 @@ export async function iniciaReferencias(v) {
     if (minis.has(d.id)) return minis.get(d.id); let url = "";
     try {
       if (!pintorMini) { pintorMini = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); pintorMini.setPixelRatio(1); pintorMini.setSize(96, 96, false); }
-      const esc = new THREE.Scene(), g = HACE[d.forma](Object.assign({}, d.opt)); esc.add(g); g.updateMatrixWorld(true);
+      if (d.forma === "modelo" && !glbListos.has(d.opt.archivo)) { HACE.modelo(Object.assign({}, d.opt)); return ""; }      // todavía no ha llegado: se pide y, cuando llegue, se repinta el menú con su miniatura
+      const esc = new THREE.Scene(), g = HACE[d.forma](Object.assign({}, d.opt)); esc.add(g); if (d.forma === "modelo") luces(esc); g.updateMatrixWorld(true);
       const cj = new THREE.Box3().setFromObject(g), ctr = cj.getCenter(new THREE.Vector3()), tam = cj.getSize(new THREE.Vector3()), r = Math.max(tam.x, tam.y, tam.z, 0.05) * 0.6;
       const cam = new THREE.OrthographicCamera(-r, r, r, -r, 0.01, 200), dir = d.suelo ? V3(0.35, 1, 0.5) : V3(0.9, 0.5, 1); cam.position.copy(ctr).add(dir.normalize().multiplyScalar(r * 4 + 3)); cam.lookAt(ctr);
       pintorMini.render(esc, cam); url = pintorMini.domElement.toDataURL("image/png"); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
@@ -915,7 +931,7 @@ export async function iniciaReferencias(v) {
     panel.append(el("div", { className: "cab" }, el("h2", { textContent: "Referencias de tamaño" }), triangulo(panel), Object.assign(bt("✕", () => abre(false)), { className: "cierra", ariaLabel: "Cerrar" })));
     pintaTira();
     const lista = el("div", { className: "lista" });
-    for (const d of CATALOGO.filter((d) => (JUNTA[d.cat] || d.cat) === cat).sort((a, b) => (b.esCoche ? 1 : 0) - (a.esCoche ? 1 : 0))) { const b = bt("", () => {}), mini = miniatura(d); b.title = d.nota || ""; deCatalogo(b, d, mini); if (mini) { b.className = "conMini"; b.append(el("img", { src: mini, alt: "" })); } b.append(el("span", { textContent: d.nombre }), el("small", { textContent: d.medida })); lista.append(b); }
+    for (const d of CATALOGO.filter((d) => (JUNTA[d.cat] || d.cat) === cat).sort((a, b) => (b.real ? 2 : b.esCoche ? 1 : 0) - (a.real ? 2 : a.esCoche ? 1 : 0))) { const b = bt("", () => {}), mini = miniatura(d); b.title = d.nota || ""; deCatalogo(b, d, mini); if (mini) { b.className = "conMini"; b.append(el("img", { src: mini, alt: "" })); } b.append(el("span", { textContent: d.nombre }), el("small", { textContent: d.medida })); lista.append(b); }
     panel.append(lista);
     if (cosas.length) {
       panel.append(el("h3", { textContent: "En escena" }));
@@ -959,7 +975,7 @@ export async function iniciaReferencias(v) {
     const c = sel.length > 1 ? null : elegida;
     if (c && c.fija) { panel.append(el("h3", { textContent: c.def.nombre + " · " + medidaDe(c) }), el("div", { className: "grupo" }, bt("Bloqueada · soltar", () => { c.fija = false; pintaPanel(); }, true))); }
     else if (c) {
-      panel.append(el("h3", { textContent: c.def.nombre + " · " + medidaDe(c) }));
+      panel.append(el("h3", { textContent: c.def.nombre + " · " + medidaDe(c) })); if (c.def.real && c.def.nota) panel.append(el("small", { textContent: "Modelo 3D: " + c.def.nota, className: "credito" }));
       if (c.def.contenedor) { const d = c.opt.dentro, pu = c.opt.puerta, an = (OBJ.ficha && OBJ.ficha.anchoEspejos) || OBJ.ancho, cabe = OBJ.largo <= d[0] && an <= pu[0] && OBJ.alto <= pu[1], cm = (x) => Math.round(x * 100) + " cm";
         panel.append(el("div", { className: "grupo" }, bt("Poner alrededor del " + (ESCOCHE ? "coche" : "objeto"), () => { c.x = pose.x; c.z = pose.z; c.giro = pose.g; c.y = 0; situa(c); pintaPanel(); })),
           el("p", { className: "nota", textContent: "Por dentro " + num(d[0]) + " × " + num(d[1]) + " × " + num(d[2]) + " m; puerta de " + num(pu[0]) + " × " + num(pu[1]) + " m. " + (cabe ? "Cabe: sobran " + cm(d[0] - OBJ.largo) + " de largo, " + cm(pu[0] - an) + " de ancho en la puerta" + (ESCOCHE ? " (con retrovisores)" : "") + " y " + cm(pu[1] - OBJ.alto) + " de alto." : "No cabe: " + [OBJ.largo > d[0] ? "faltan " + cm(OBJ.largo - d[0]) + " de largo" : "", an > pu[0] ? "faltan " + cm(an - pu[0]) + " de ancho" : "", OBJ.alto > pu[1] ? "faltan " + cm(OBJ.alto - pu[1]) + " de alto" : ""].filter(Boolean).join(", ") + ".") })); }

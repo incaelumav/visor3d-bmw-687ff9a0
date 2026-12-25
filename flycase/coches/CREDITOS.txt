@@ -1,0 +1,12 @@
+Modelos 3D de coches usados como referencia de tamaño en el visor.
+Todos vienen de Sketchfab con licencia CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+Se han puesto a su largo real, centrado y apoyado en el suelo; las texturas se han recomprimido.
+
+megane2.glb     "Renault Megane 2", de bicep (https://sketchfab.com/pippinudenovo)
+                https://sketchfab.com/3d-models/renault-megane-2-3cb82a4bc95e4402b2cdb93421d24a35
+bmw_e90.glb     "BMW 320i E90 Low Polly", de rifdanzz (https://sketchfab.com/rifdanzz)
+                https://sketchfab.com/3d-models/bmw-320i-e90-low-polly-28f0bc2f0083417a8e521150529034d6
+golf_r32.glb    "Golf R32", de Nick Broad (https://sketchfab.com/nickbroad)
+                https://sketchfab.com/3d-models/golf-r32-8171332b39be45e896a7fdf3c3e66354
+ibiza_1996.glb  "1996 Seat Ibiza (Free Download)", de Ricy (https://sketchfab.com/ngon_3d)
+                https://sketchfab.com/3d-models/1996-seat-ibiza-free-download-aca74285d9874785bff308c7c288f445
