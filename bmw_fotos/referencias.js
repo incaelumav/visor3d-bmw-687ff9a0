@@ -90,6 +90,9 @@ body.caminando #refBola { display: none; }
 #refPlano .herr button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); }
 #refBola .verP { position: absolute; left: 0; bottom: 0; width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 13px; color: rgba(232, 237, 242, 0.4); cursor: pointer; border-radius: 6px; }
 #refBola .verP.si, #refBola .verP:hover { color: var(--acento); }
+#refBola .mano { position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; color: rgba(232, 237, 242, 0.45); cursor: pointer; border-radius: 7px; }
+#refBola .mano:hover { color: var(--acento); } #refBola .mano.si { color: #14171a; background: var(--acento); }
+@media (pointer: coarse) { #refBola .mano { width: 30px; height: 30px; right: -6px; bottom: -6px; color: rgba(232, 237, 242, 0.7); background: rgba(20, 23, 26, 0.7); } }
 #refPanel, #refFicha, .refV { padding-top: 0 !important; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(232, 237, 242, 0.22) transparent; }
 #refPanel .cab, #refFicha .cab, .refV .cab { position: sticky; top: 0; z-index: 3; margin: 0 -6px 5px; padding: 6px 6px 4px; gap: 2px; background: rgba(20, 23, 26, 0.97); }
 #refPanel .cab h2, #refFicha .cab h2, .refV .cab h2 { flex: 1; font-size: 14px; color: var(--tenue); }
@@ -1129,7 +1132,12 @@ export async function iniciaReferencias(v) {
     const [x, z] = aPlano(e); if (arrPlano.traza) { arrPlano.fin = encaja(x, z, dibuja && !dibuja[2] ? arrPlano.traza : null); pintaTrazo(); return; } if (arrPlano.extremo) { const { o, fijo } = arrPlano.extremo, p = encaja(x, z, fijo, [o]), L = Math.hypot(p[0] - fijo[0], p[1] - fijo[1]); if (L >= 0.2) { o.opt.ancho = L; o.x = (p[0] + fijo[0]) / 2; o.z = (p[1] + fijo[1]) / 2; o.giro = Math.atan2(-(p[1] - fijo[1]), p[0] - fijo[0]); construye(o); situa(o); etiquetaDe(o); } return; }
     if (arrPlano.coche) { colocaCoche(arrPlano.coche[0] + x - arrPlano.x0, arrPlano.coche[1] + z - arrPlano.z0, pose.g * 180 / Math.PI); return; } for (const [o, x0, z0] of arrPlano.ini) { o.x = x0 + x - arrPlano.x0; o.z = z0 + z - arrPlano.z0; if (arrPlano.ini.length === 1) acopla(o); situa(o); } });
   lienzoPlano.addEventListener("wheel", (e) => { e.preventDefault(); planoZoom = Math.max(0.08, Math.min(4, planoZoom * (e.deltaY > 0 ? 1 / 1.2 : 1.2))); pintaPlano(); }, { passive: false });      // la rueda sobre el plano lo acerca y lo aleja
-  const sueltaPlano = () => {
+  function viajaA(x, z) {                                           // la vista se va a ese punto del suelo sin cambiar de ángulo ni de distancia
+    const d = V3(x * M - mandos.target.x, 0, z * M - mandos.target.z), t0 = mandos.target.clone(), c0 = camara.position.clone(), ini = performance.now();
+    (function paso() { const u = Math.min(1, (performance.now() - ini) / 450), k = u * u * (3 - 2 * u); mandos.target.copy(t0).addScaledVector(d, k); camara.position.copy(c0).addScaledVector(d, k); mandos.update(); pide(); if (u < 1) requestAnimationFrame(paso); })();
+  }
+  const sueltaPlano = (e) => {
+    if (arrPlano && arrPlano.pan && e && e.type === "pointerup" && e.button === 0 && Math.hypot(e.clientX - arrPlano.pan.x, e.clientY - arrPlano.pan.y) < 5) { const [x, z] = aPlano(e); viajaA(x, z); }
     if (arrPlano && arrPlano.traza && dibuja) {                     // al soltar, el trazo se vuelve una pared de verdad
       const a = arrPlano.traza, b = arrPlano.fin, largo = Math.hypot(b[0] - a[0], b[1] - a[1]), antes0 = callado, dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2;
       if (dibuja[2] === "rect") { if (dx >= 0.5 && dz >= 0.5) { callado = true; const hechas = [];
@@ -1665,7 +1673,11 @@ export async function iniciaReferencias(v) {
   // Una esfera que gira con la cámara y lleva dentro la escena en pequeño: el objeto, los coches y las figuras. Arrastrarla gira la vista;
   // sus cinco puntos (frente, trasera, derecha, izquierda, arriba) llevan la vista justo a ese eje. Se mueve de sitio por la esquina.
   const bola = el("div", { id: "refBola" }), lzB = el("canvas"), asaB = el("div", { className: "cab", textContent: "⠿", title: "Mover la bola de sitio" });
-  bola.append(lzB, asaB, botonPlano, cajaPlano); document.body.appendChild(bola); movible(bola); ponCajaPlano(); pintaPlano();
+  const manoB = el("div", { className: "mano", innerHTML: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>', title: "Desplazarse: con un dedo (o arrastrando) se recorre el suelo en vez de girar" });
+  let desplaza = false; const giro0 = { uno: mandos.touches.ONE, izq: mandos.mouseButtons.LEFT, pant: mandos.screenSpacePanning };
+  manoB.addEventListener("click", () => { desplaza = !desplaza; manoB.classList.toggle("si", desplaza); mandos.touches.ONE = desplaza ? THREE.TOUCH.PAN : giro0.uno; mandos.mouseButtons.LEFT = desplaza ? THREE.MOUSE.PAN : giro0.izq; mandos.screenSpacePanning = desplaza ? false : giro0.pant;
+    if (!document.body.classList.contains("demo")) pista(desplaza ? "Desplazar: arrastra con un dedo para recorrer el suelo. Toca otra vez el botón para volver a girar." : "Girar: un dedo gira, dos acercan y desplazan."); });
+  bola.append(lzB, asaB, botonPlano, manoB, cajaPlano); document.body.appendChild(bola); movible(bola); ponCajaPlano(); pintaPlano();
   const FRB = (v.frente ?? (window.__visor && window.__visor.MODELO && window.__visor.MODELO.frente) ?? 90) * Math.PI / 180, fX = Math.sin(FRB), fZ = Math.cos(FRB);      // hacia dónde mira el frente
   const EJESB = [["F", fX, 0, fZ, "#ffb224", "De frente"], ["T", -fX, 0, -fZ, "#c08a3a", "Por detrás"], ["D", -fZ, 0, fX, "#3fd6d0", "Lado derecho"], ["I", fZ, 0, -fX, "#2f9e99", "Lado izquierdo"], ["A", 0, 1, 0, "#e8edf2", "Desde arriba"]];
   let pomosB = [], sobreB = -1, arB = null, vueloB = 0;

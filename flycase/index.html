@@ -166,7 +166,11 @@ const MODELO = {
     zonas: [
       // 25-12-2026: la bola de la tapa, entrenada solo con las fotos de un mismo calculo de camaras (abiertoLGa) y centrada en la bola.
       // Sustituye a zonaAb_esquina_tapa_iS.spz (centro [0.2551, -0.2144, 0.1716], radio 0.075), que mezclaba dos calculos y salia borrosa.
-      { archivo: "zonaAb_bola_tapaL.spz", megas: 12.0, centro: [0.2707, -0.2490, 0.1840], radio: 0.03, nombre: "bola de la tapa", n: [0.28, 0.63, 0.73], d: 0.35 }
+      // 25-12-2026 (cola 6): la esquina entera de la tapa (bola, chapas, canto y pieza del cierre), entrenada solo con abiertoLGa y masksN
+      // y recortada con los dos cascos (flycase_telarana_casco_mixto.py). La bola se ve igual que antes (es un espejo: para eso estan las fotos);
+      // lo de alrededor, mucho mas nitido. Para volver a la de antes, solo de la bola:
+      // { archivo: "zonaAb_bola_tapaL.spz", megas: 12.0, centro: [0.2707, -0.2490, 0.1840], radio: 0.03, nombre: "bola de la tapa", n: [0.28, 0.63, 0.73], d: 0.35 }
+      { archivo: "zonaAb_esquina_tapaLm.spz", megas: 19.8, centro: [0.2551, -0.2144, 0.1716], radio: 0.075, nombre: "esquina de la tapa", n: [0.28, 0.63, 0.73], d: 0.35 }
     ],
     centroSuelo: [-0.14506, -0.00300, -0.13844], arriba: [0.52783, 0.01431, 0.84924], ejeLargo: [0.00736, 0.99978, -0.02146], unidad: 2.061
   },
