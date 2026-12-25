@@ -121,7 +121,7 @@ export function iniciaDemo(v) {
       }
       for (let i = desde; i < guion.length; i++) { sigue(t); d.dice(guion[i][0], guion[i][1]); try { await guion[i][2](d); } catch (e) { if (e instanceof Parada) throw e; console.warn("Demostración, paso " + (i + 1) + ":", e); } await d.espera(0.4); }
     } catch (e) { if (!(e instanceof Parada)) console.warn(e); }
-    if (t === turno) limpia();
+    if (t === turno) { limpia(); if (!document.title.endsWith("(fin)")) document.title += " (fin)"; }          // el título avisa de que acabó (lo usa quien la graba)
   }
   function limpia() {                                // deja el visor como estaba
     vivo = false; cartel.hidden = true; boton.setAttribute("aria-pressed", "false"); document.body.classList.remove("demo");
