@@ -17,7 +17,7 @@ const ESTILO = `
 #refPanel .cab, #refFicha .cab { cursor: move; touch-action: none; user-select: none; }
 #refPanel .cats::-webkit-scrollbar { display: none; }
 #refPanel .cats button { flex: none; border-radius: 999px; min-height: 30px; padding: 3px 10px; }
-#refPanel .lista { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 4px; }
+#refPanel .lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 5px; margin-top: 4px; }
 #refPanel .lista button { text-align: left; display: flex; flex-direction: column; gap: 1px; line-height: 1.15; }
 #refPanel .lista small, #refPanel .fila small { color: var(--tenue); font-size: 11px; }
 #refPanel h3 { font: 500 12px var(--cuerpo); color: var(--tenue); text-transform: uppercase; letter-spacing: 0.06em; margin: 12px 0 5px; }
@@ -85,7 +85,8 @@ body.caminando #refBola { display: none; }
 #refPlano .herr button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); }
 #refBola .verP { position: absolute; left: 0; bottom: 0; width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 13px; color: rgba(232, 237, 242, 0.4); cursor: pointer; border-radius: 6px; }
 #refBola .verP.si, #refBola .verP:hover { color: var(--acento); }
-#refPanel .cab, #refFicha .cab, .refV .cab { position: sticky; top: 0; z-index: 3; margin: -10px -6px 6px; padding: 8px 6px 4px; gap: 2px; background: rgba(20, 23, 26, 0.97); }
+#refPanel, #refFicha, .refV { padding-top: 0 !important; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(232, 237, 242, 0.22) transparent; }
+#refPanel .cab, #refFicha .cab, .refV .cab { position: sticky; top: 0; z-index: 3; margin: 0 -6px 5px; padding: 6px 6px 4px; gap: 2px; background: rgba(20, 23, 26, 0.97); }
 #refPanel .cab h2, #refFicha .cab h2, .refV .cab h2 { flex: 1; font-size: 14px; color: var(--tenue); }
 #refPanel .cab button, #refFicha .cab button, .refV .cab button { flex: none; width: 20px; min-width: 0; height: 20px; min-height: 0; margin: 0; padding: 0; border: none; background: none; color: rgba(232, 237, 242, 0.4); font-size: 12px; line-height: 20px; border-radius: 6px; }
 #refPanel .cab button:hover, #refFicha .cab button:hover, .refV .cab button:hover { color: var(--acento); background: rgba(255, 255, 255, 0.08); }
@@ -95,6 +96,14 @@ body.caminando #refBola { display: none; }
 #refTira button { display: flex; align-items: center; gap: 6px; min-height: 34px; height: 34px; padding: 0 10px 0 8px; border: 1px solid var(--linea); border-left: none; border-radius: 0 13px 13px 0; background: rgba(20, 23, 26, 0.9); color: var(--tenue); font: 500 12.5px var(--cuerpo); cursor: pointer; }
 #refTira button span { display: none; white-space: nowrap; } #refTira button:hover span, #refTira button[aria-pressed="true"] span { display: inline; }
 #refTira button:hover { color: var(--texto); } #refTira button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: #14171a; }
+#refTira .mas { position: relative; } #refTira .mas > button { border-radius: 0 13px 13px 0; }
+#refTira .abanico { display: none; position: absolute; left: 100%; top: 50%; width: var(--r); height: calc(var(--r) * 2); transform: translateY(-50%); }
+#refTira .mas:hover .abanico, #refTira .mas.abierta .abanico { display: block; }
+#refTira .abanico .bola { position: absolute; left: calc(var(--x) - 17px); top: calc(50% + var(--y) - 17px); width: 34px; height: 34px; padding: 0; justify-content: center; border: 1px solid var(--linea); border-radius: 50%; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+#refTira .abanico .bola span { position: absolute; left: 40px; padding: 2px 8px; border-radius: 8px; background: rgba(20, 23, 26, 0.95); color: var(--texto); border: 1px solid var(--linea); }
+#refTira .abanico .bola[aria-pressed="true"] span { display: none; } #refTira .abanico .bola:hover span { display: inline; }
+#refTira.izq .abanico { left: auto; right: 100%; } #refTira.izq .abanico .bola { left: auto; right: calc(var(--x) - 17px); } #refTira.izq .abanico .bola span { left: auto; right: 40px; }
+#refTira.izq .mas > button { border-radius: 13px 0 0 13px; }
 #refTira.izq { align-items: flex-end; } #refTira.izq button { flex-direction: row-reverse; border-left: 1px solid var(--linea); border-right: none; border-radius: 13px 0 0 13px; padding: 0 8px 0 10px; }
 #refTira.arriba { flex-direction: row; align-items: flex-end; overflow-x: auto; scrollbar-width: none; z-index: 30; } #refTira.arriba button { flex: none; border: 1px solid var(--linea); border-bottom: none; border-radius: 13px 13px 0 0; }
 #refFicha { position: fixed; right: 12px; top: 292px; width: 292px; max-height: calc(100% - 292px - 160px); overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; z-index: 11; background: rgba(20, 23, 26, 0.9); border: 1px solid var(--linea); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
@@ -688,14 +697,30 @@ export async function iniciaReferencias(v) {
   const panelEd = Object.assign(document.createElement("div"), { id: "refEdit", className: "refV", hidden: true }); document.body.appendChild(panelEd); movible(panelEd);      // ventana de edición del entorno
   // Las categorías: pestañas con su icono que sobresalen del menú, como las de una agenda
   const tira = Object.assign(document.createElement("div"), { id: "refTira", hidden: true }); document.body.appendChild(tira);
-  function pintaTira() { tira.textContent = ""; for (const [k, tx, svg] of CATS) { const b = Object.assign(document.createElement("button"), { type: "button", innerHTML: svg, title: tx }); b.append(Object.assign(document.createElement("span"), { textContent: tx })); b.setAttribute("aria-pressed", String(cat === k)); b.addEventListener("click", () => { cat = k; pintaPanel(); }); tira.append(b); } ponTira(); }
-  function ponTira() {
-    const r = panel.getBoundingClientRect(), ve = !panel.hidden && r.width > 0 && !panel.classList.contains("plegada"); tira.hidden = !ve; if (!ve) return;
-    if (matchMedia("(max-width: 560px)").matches) { tira.className = "arriba"; Object.assign(tira.style, { left: r.left + 8 + "px", right: "8px", top: "auto", bottom: innerHeight - r.top - 1 + "px" }); }
-    else { const izq = r.right + 130 > innerWidth; tira.className = izq ? "izq" : ""; Object.assign(tira.style, { bottom: "auto", top: Math.max(4, r.top + 46) + "px", left: izq ? "auto" : r.right - 1 + "px", right: izq ? innerWidth - r.left - 1 + "px" : "auto" }); }
+  const SVG_MAS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="12" r="2.2"/><circle cx="17.5" cy="5.5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="17.5" cy="18.5" r="2"/><path d="M8 11l7.6-4.6M8.2 12H17M8 13l7.6 4.6"/></svg>';
+  let cabenTira = 99;                                               // cuántas pestañas caben a lo alto del menú
+  function pestana(k, tx, svg) { const b = Object.assign(document.createElement("button"), { type: "button", innerHTML: svg, title: tx }); b.append(Object.assign(document.createElement("span"), { textContent: tx })); b.setAttribute("aria-pressed", String(cat === k)); b.addEventListener("click", () => { cat = k; pintaPanel(); }); return b; }
+  function pintaTira() {
+    tira.textContent = ""; let ven = CATS.slice(), resto = [];
+    if (cabenTira < CATS.length) { const n = Math.max(1, cabenTira - 1); ven = CATS.slice(0, n); resto = CATS.slice(n); const ia = resto.findIndex((q) => q[0] === cat); if (ia >= 0) { const act = resto.splice(ia, 1)[0]; resto.unshift(ven.pop()); ven.push(act); } }      // la elegida no se esconde nunca
+    for (const [k, tx, svg] of ven) tira.append(pestana(k, tx, svg));
+    if (resto.length) {
+      const mas = Object.assign(document.createElement("div"), { className: "mas" }), b = Object.assign(document.createElement("button"), { type: "button", innerHTML: SVG_MAS, title: "Más" }), ab = Object.assign(document.createElement("div"), { className: "abanico" });
+      const n = resto.length, R = Math.max(56, n * 17), a0 = n > 1 ? -0.35 : 0.3, a1 = Math.min(1.3, a0 + 0.42 * (n - 1));      // el abanico se abre hacia abajo y hacia fuera, donde no hay pestañas
+      resto.forEach(([k, tx, svg], i2) => { const p = pestana(k, tx, svg), a = n > 1 ? a0 + (i2 / (n - 1)) * (a1 - a0) : a0; p.classList.add("bola"); p.style.setProperty("--x", (R * Math.cos(a)).toFixed(1) + "px"); p.style.setProperty("--y", (R * Math.sin(a)).toFixed(1) + "px"); ab.append(p); });
+      ab.style.setProperty("--r", R + 44 + "px"); b.addEventListener("click", () => mas.classList.toggle("abierta")); mas.append(b, ab); tira.append(mas);
+    }
+    ponTira(true);
   }
-  new MutationObserver(ponTira).observe(panel, { attributes: true, attributeFilter: ["style", "hidden", "class"] }); new MutationObserver(ponTira).observe(document.body, { attributes: true, attributeFilter: ["class"] });
-  new ResizeObserver(ponTira).observe(panel); addEventListener("resize", ponTira);
+  function ponTira(yaPintada) {
+    const r = panel.getBoundingClientRect(), ve = !panel.hidden && r.width > 0 && !panel.classList.contains("plegada"); tira.hidden = !ve; if (!ve) return;
+    const movil = matchMedia("(max-width: 560px)").matches, caben = movil ? 99 : Math.max(2, Math.floor((r.height - 34 - 10) / 38));
+    if (caben !== cabenTira && yaPintada !== true) { cabenTira = caben; pintaTira(); return; } cabenTira = caben;
+    if (movil) { tira.className = "arriba"; Object.assign(tira.style, { left: r.left + 8 + "px", right: "8px", top: "auto", bottom: innerHeight - r.top - 1 + "px" }); }
+    else { const izq = r.right + 130 > innerWidth; tira.className = izq ? "izq" : ""; Object.assign(tira.style, { bottom: "auto", top: Math.max(4, r.top + 34) + "px", left: izq ? "auto" : r.right - 1 + "px", right: izq ? innerWidth - r.left - 1 + "px" : "auto" }); }
+  }
+  new MutationObserver(() => ponTira()).observe(panel, { attributes: true, attributeFilter: ["style", "hidden", "class"] }); new MutationObserver(() => ponTira()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  new ResizeObserver(() => ponTira()).observe(panel); addEventListener("resize", () => ponTira());
   const cajaMontados = document.createElement("div");               // los sitios ya montados (aparcamientos, entrada): viven en la ventana de edición
   function triangulo(caja) {                                         // botón de plegar y desplegar una ventana, para su cabecera
     const b = Object.assign(document.createElement("button"), { type: "button", className: "cierra tri", textContent: caja.classList.contains("plegada") ? "▸" : "▾", title: "Plegar o desplegar" });
