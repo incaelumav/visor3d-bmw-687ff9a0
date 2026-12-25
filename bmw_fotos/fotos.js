@@ -9,6 +9,13 @@
 //   puntos  salen puntitos donde hubo cámara; al tocar uno se vuela hasta esa foto
 //   lupa    sigues libre en el 3D; tocas una parte y dentro de un círculo se ve la foto real deformada para tu punto de vista
 //   combo   imán y saltos juntos (la opción recomendada): el círculo de la zona lleva a su foto y las flechas saltan entre todas
+//   burbuja   al tocar el círculo de una zona se sigue en el 3D y a un lado sale una burbuja: la pieza en el centro y un punto por
+//             cada foto, colocado desde donde se hizo. Se gira arrastrando, se elige un punto y "Ver esta foto" pone la foto real
+//   burbujon  lo mismo, pero la burbuja se dibuja grande alrededor de la propia pieza
+//             (en los dos, sin ninguna zona abierta la burbuja es la del objeto entero, con todas sus fotos alrededor; el panel
+//             se cambia de sitio arrastrándolo por el título)
+//
+// El botón "Ver puntos" esconde de golpe todos los puntos (círculos de las zonas y cámaras) o los enseña todos.
 //
 // En la dirección de la página, ?fotos=iman (o saltos, puntos, lupa, combo) abre ya con esa manera puesta.
 //
@@ -20,13 +27,15 @@
 // Los puntos de interés que el visor no tiene como zona (el interior, la tapa por dentro, la bola...) vienen en la lista con
 // "circulo": este módulo les pone su círculo mientras "Fotos reales" está encendido.
 
-const NOMBRES = { iman: "1 · Imán", saltos: "2 · Saltos", puntos: "3 · Puntos", lupa: "4 · Lupa", combo: "5 · Imán + saltos" };
+const NOMBRES = { iman: "1 · Imán", saltos: "2 · Saltos", puntos: "3 · Puntos", lupa: "4 · Lupa", combo: "5 · Imán + saltos", burbuja: "6 · Burbuja", burbujon: "7 · Burbuja grande" };
 const PISTAS = {
   iman: "Acércate a una zona y para: la vista se encaja sola en la foto real más cercana. Rueda o pellizco amplían la foto; al girar vuelve el 3D.",
   saltos: "Toca el círculo de una zona para entrar en sus fotos reales. Arrastra o usa las flechas para saltar de una foto a la vecina.",
   puntos: "Cada punto blanco es una foto real. Tócalo para verla desde donde se hizo.",
   lupa: "Toca cualquier parte del flycase: dentro del círculo se ve la foto real de esa parte.",
-  combo: "Toca el círculo de una zona, o acércate y para: la vista se encaja en la foto real. Con las flechas saltas a las fotos vecinas."
+  combo: "Toca el círculo de una zona, o acércate y para: la vista se encaja en la foto real. Con las flechas saltas a las fotos vecinas.",
+  burbuja: "La burbuja tiene un punto por cada foto real, puesto desde donde se hizo. Arrástrala para girar, toca un punto y pulsa Ver esta foto. El círculo de una zona abre la burbuja de esa pieza.",
+  burbujon: "La burbuja rodea el objeto: cada punto es una foto real. Gira la vista, toca un punto y pulsa Ver esta foto. El círculo de una zona abre la burbuja de esa pieza."
 };
 const ESTILO = `
 #fotosBarra { position: fixed; top: 96px; left: 0; right: 0; display: flex; gap: 6px; padding: 0 16px; overflow-x: auto; justify-content: safe center; scrollbar-width: none; pointer-events: none; }
@@ -44,6 +53,22 @@ body.caminando #fotosBarra, body.caminando #fotosBoton, body.caminando #fotoHud 
 .camarita:hover::after, .camarita:focus-visible::after { background: var(--acento); }
 #fotoAro { position: fixed; left: 0; top: 0; border: 2px solid var(--acento); border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .zona.conFoto::after { background: rgba(255, 178, 36, 0.45); }
+#fotoBurbuja { position: fixed; right: 12px; bottom: 96px; width: 218px; padding: 8px 10px 10px; border: 1px solid var(--linea); border-radius: 16px; background: var(--panel); box-sizing: border-box; }
+#fotoBurbuja .titulo { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tenue); margin: 0 0 2px 2px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+#fotoBurbuja .titulo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fotoBurbuja .cierra { min-height: 28px; min-width: 28px; padding: 0; font-size: 13px; border-radius: 50%; flex: none; }
+#fotoBurbuja canvas { display: block; width: 196px; height: 196px; touch-action: none; cursor: grab; }
+#fotoBurbuja.grande canvas { display: none; }
+#fotoBurbuja .ficha { display: flex; gap: 10px; align-items: center; margin-top: 4px; font-size: 13px; line-height: 1.35; }
+#fotoBurbuja .ficha img { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; border: 1px solid var(--linea); background: #000; flex: none; }
+#fotoBurbuja .ficha small { color: var(--tenue); font-size: 12px; }
+#fotoBurbuja .botones { display: flex; gap: 6px; margin-top: 8px; }
+#fotoBurbuja .botones button { flex: 1; min-height: 40px; padding: 4px 6px; font-size: 14px; }
+#fotoBurbujon { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+body.caminando #fotoBurbuja, body.caminando #fotoBurbujon, body.caminando #puntosBoton { display: none !important; }
+body.sinPuntos #zonas, body.sinPuntos #fotoPuntos { display: none !important; }
+@media (max-width: 560px) { #fotoBurbuja { width: 146px; right: 6px; padding: 4px 7px 7px; border-radius: 14px; } #fotoBurbuja canvas { width: 130px; height: 130px; } #fotoBurbuja .titulo { font-size: 12px; } #fotoBurbuja .ficha { font-size: 12px; margin-top: 0; } #fotoBurbuja .ficha img { display: none; } #fotoBurbuja .botones { flex-direction: column; gap: 4px; margin-top: 5px; } #fotoBurbuja .botones button { font-size: 13px; min-height: 32px; } }
+@media (orientation: landscape) and (max-height: 520px) { #fotoBurbuja { width: 150px; padding: 5px 7px 7px; } #fotoBurbuja canvas { width: 134px; height: 134px; } #fotoBurbuja .ficha img { display: none; } #fotoBurbuja .ficha { font-size: 12px; margin-top: 0; } #fotoBurbuja .botones { margin-top: 4px; flex-direction: column; gap: 4px; } #fotoBurbuja .botones button { min-height: 32px; font-size: 13px; } }
 @media (orientation: landscape) and (max-height: 520px) {
   #fotosBarra { top: 88px; }
 }
@@ -73,6 +98,12 @@ export async function iniciaFotos(v) {
   let sinIman = false;              // se salió a propósito ("Seguir en 3D"): el imán no coge ninguna foto hasta alejarse de esa
   let ultimoCambio = 0;
   let lupa = null;                  // { P, mont, f, pedida, t }
+  let burbuja = null;               // la burbuja abierta: { entera, tapa, nombre, P, cam: [{ k, f, dir, dist, zona, kz }], elegida, pant, clave }
+  let sinBurbuja = false;           // se cerró a propósito la burbuja del objeto entero: no vuelve sola
+  let posB = null;                  // sitio del panel de la burbuja si se ha movido a mano
+  let viaje = null;                 // movimiento de la cámara por el 3D (llegar a la pieza, girar hasta un punto de la burbuja)
+  let verPuntos = null;             // botón "Ver puntos": null = como siempre, false = todos escondidos, true = todos a la vista (cámaras incluidas)
+  const esBurbuja = () => modoF === "burbuja" || modoF === "burbujon";
   const punteros = new Map();
   const uLupa = { value: new T.Vector4(0, 0, 1, 0) };
   const ARRIBA = new T.Vector3(0, 1, 0), tmp = new T.Vector3(), tmp2 = new T.Vector3();
@@ -115,6 +146,22 @@ export async function iniciaFotos(v) {
   const capaZonas = document.getElementById("zonas");
   if (capaZonas) capaZonas.after(capaPuntos);          // debajo de los botones, como los círculos del visor
   const aro = crea("div", { id: "fotoAro", hidden: true });
+  const botonPuntos = crea("button", { type: "button", id: "puntosBoton", textContent: "Ver puntos" }, document.getElementById("vistas"));
+  botonPuntos.setAttribute("aria-pressed", "true");
+  const lienzoG = crea("canvas", { id: "fotoBurbujon", hidden: true });          // la burbuja grande, alrededor de la pieza
+  capaPuntos.after(lienzoG);
+  const panelB = crea("div", { id: "fotoBurbuja", hidden: true });
+  const tituloB = crea("div", { className: "titulo" }, panelB), nombreB = crea("span", {}, tituloB);
+  tituloB.title = "Arrastra para mover la burbuja";
+  const cierraB = crea("button", { type: "button", className: "cierra", textContent: "✕" }, tituloB);
+  cierraB.setAttribute("aria-label", "Cerrar la burbuja");
+  const lienzoB = crea("canvas", {}, panelB);                                   // la burbuja de un lado
+  lienzoB.setAttribute("aria-label", "Burbuja: arrastra para girar la vista, toca un punto para elegir una foto");
+  const fichaB = crea("div", { className: "ficha" }, panelB), miniB = crea("img", { alt: "" }, fichaB), textoB = crea("div", {}, fichaB);
+  const botonesB = crea("div", { className: "botones" }, panelB);
+  const verB = crea("button", { type: "button", textContent: "Ver esta foto" }, botonesB), seguirB = crea("button", { type: "button", textContent: "Seguir en 3D" }, botonesB);
+  verB.setAttribute("aria-pressed", "true");
+  const ACENTO = getComputedStyle(document.body).getPropertyValue("--acento").trim() || "#ffb224";
   for (const z of datos.zonas) if (v.ZONAS[z.indice]) v.ZONAS[z.indice].boton.classList.add("conFoto");
 
   // ---------- Círculos de los puntos que solo existen como foto ----------
@@ -122,7 +169,7 @@ export async function iniciaFotos(v) {
   for (const zona of datos.zonas) if (zona.circulo) {
     const b = crea("button", { type: "button", className: "zona conFoto", hidden: true }, capaPuntos);
     b.setAttribute("aria-label", "Foto real de " + zona.nombre);
-    b.addEventListener("click", () => vuelaA(zona, 0, puntoDe(zona)));
+    b.addEventListener("click", () => { if (esBurbuja()) abreBurbuja(zona); else vuelaA(zona, 0, puntoDe(zona)); });
     circulos.push({ zona, b, p: new T.Vector3(...zona.p), n: new T.Vector3(...zona.n), x: 0, y: 0 });
   }
 
@@ -256,7 +303,7 @@ export async function iniciaFotos(v) {
     v.estado.textContent = "bajando la foto real…";
     monta(f, ent, prof).then((mont) => {
       if (pedido !== ficha || modoF === "no" || modoF === "lupa") { desmonta(mont); return; }       // llegó tarde
-      pedido = null;
+      pedido = null; viaje = null;
       if (vuelo) desmonta(vuelo.entra);
       v.suelta();                                 // fuera los topes de la zona: desde aquí manda la foto
       mandos.enabled = false;
@@ -388,7 +435,7 @@ export async function iniciaFotos(v) {
   }
   const conFlechas = () => modoF === "saltos" || modoF === "combo";
   function refresca() {
-    hud.hidden = !actual || vuelo !== null && !actual;
+    hud.hidden = !actual || vuelo !== null && !actual || burbuja !== null;
     if (actual) {
       hud.style.bottom = Math.round(window.innerHeight - document.getElementById("vistas").getBoundingClientRect().top + 8) + "px";    // justo encima de los botones de abajo
       for (const d in flechas) { flechas[d].hidden = !conFlechas(); if (conFlechas()) flechas[d].disabled = vecina(d) === null; }
@@ -413,7 +460,7 @@ export async function iniciaFotos(v) {
     return mejor;
   }
   mandos.addEventListener("start", () => { armado = true; });
-  mandos.addEventListener("change", () => { ultimoCambio = performance.now(); });
+  mandos.addEventListener("change", () => { ultimoCambio = performance.now(); if (burbuja && punteros.size && !viaje) burbuja.elegida = null; });
 
   // ---------- Puntos ----------
   let marcas = null;
@@ -422,7 +469,7 @@ export async function iniciaFotos(v) {
     for (const zona of datos.zonas) zona.fotos.forEach((ent, k) => {
       const b = crea("button", { type: "button", className: "camarita", hidden: true }, capaPuntos);
       b.setAttribute("aria-label", "Foto real de " + zona.nombre);
-      b.addEventListener("click", () => vuelaA(zona, k));
+      b.addEventListener("click", () => { if (esBurbuja()) abreBurbuja(zona, false); vuelaA(zona, k); });
       marcas.push({ zona, k, b, f: foto(ent.foto) });
     });
   }
@@ -506,10 +553,232 @@ export async function iniciaFotos(v) {
     eligeLupa(); v.pide();
   }
 
+  // ---------- Burbuja ----------
+  // Un punto de interés con sus fotos, visto como una esfera: la pieza en el centro y un punto por cada foto, en la dirección
+  // desde la que se hizo. La esfera gira con la vista, así que el punto más cercano al centro es la foto más parecida a lo que
+  // se está viendo. Se sigue en el 3D hasta pulsar "Ver esta foto".
+  const esf = new T.Spherical(), qId = new T.Quaternion(), dTmp = new T.Vector3();
+  let tMini = 0, agarre = null;
+  function vaA(p1, o1, dur) {
+    viaje = { t0: performance.now(), dur: v.quieto ? 1 : dur, o0: mandos.target.clone(), o1: o1.clone(), d0: camara.position.clone().sub(mandos.target), d1: p1.clone().sub(o1) };
+    mandos.enabled = false; v.pide();
+  }
+  function abreBurbuja(zona, llegar = true) {
+    if (actual || vuelo || pedido) sal();
+    const P = puntoDe(zona);
+    const cam = zona.fotos.map((ent, k) => { const f = foto(ent.foto), d = f.Cw.clone().sub(P), dist = d.length(); return { k, f, dir: d.normalize(), dist, zona, kz: k }; });
+    burbuja = { entera: false, tapa: zona.tapa, nombre: zona.nombre, P, cam, elegida: null, pant: [], clave: "" };
+    if (!llegar) return;
+    v.suelta();
+    v.cabe(P, 0.12 * TALLA);
+    // se llega mirando la pieza de frente, algo más lejos que sus fotos
+    const ds = cam.map((o) => o.dist).sort((a, b) => a - b), lejos = limita(ds[ds.length >> 1] * 1.5, 0.4 * TALLA, 0.85 * TALLA);
+    esf.setFromVector3(tmp.set(...zona.n)); esf.phi = limita(esf.phi, 0.35, 1.42); esf.radius = lejos;
+    vaA(new T.Vector3().setFromSpherical(esf).add(P), P, 700);
+  }
+  // La burbuja del objeto entero: todas las fotos de esa tapa alrededor de su centro. Es la que hay cuando no se ha abierto ninguna zona.
+  function abreEntera() {
+    const tapa = v.tapa();
+    if (!tapa) return;
+    const caja = new T.Box3();
+    for (const z of zonasDe(tapa)) caja.expandByPoint(tmp.set(...z.p));
+    const P = caja.getCenter(new T.Vector3());
+    const cam = todas(tapa).map((o, k) => { const f = foto(o.id), d = f.Cw.clone().sub(P), dist = d.length(); return { k, f, dir: d.normalize(), dist, zona: o.zona, kz: o.k }; });
+    const ds = cam.map((o) => o.dist).sort((x, y) => x - y);
+    burbuja = { entera: true, tapa, nombre: "Entero", P, cam, elegida: null, pant: [], clave: "", lejos: (ds[ds.length >> 1] || 1) * 1.5 };      // desde más cerca que eso no se ve el objeto entero
+    v.pide();
+  }
+  // Cerrar: la de una zona deja la del objeto entero; la del objeto entero se quita (vuelve al pulsar otra vez el modo).
+  function cierraBurbuja(deltodo = false) {
+    if (!burbuja) return;
+    const eraZona = !burbuja.entera;
+    burbuja = null; viaje = null; agarre = null;
+    if (!actual && !vuelo) mandos.enabled = true;
+    if (!deltodo && eraZona && esBurbuja()) abreEntera(); else if (!deltodo) sinBurbuja = true;
+    if (!burbuja) { panelB.hidden = true; lienzoG.hidden = true; }
+    refresca(); v.pide();
+  }
+  const viendoB = () => (actual ? burbuja.cam.findIndex((o) => o.f === actual.f) : -1);
+  function ponFoto(k) { const o = burbuja.cam[k]; vuelaA(o.zona, o.kz, burbuja.entera ? puntoDe(o.zona) : burbuja.P); }
+  // La foto marcada: la que se está viendo, la que se tocó, o la más parecida a la vista actual.
+  function marcadaB() {
+    const viendo = viendoB();
+    if (viendo >= 0) return viendo;
+    if (burbuja.elegida !== null) return burbuja.elegida;
+    const d = dTmp.copy(camara.position).sub(burbuja.P).normalize();
+    let m = 0, mejor = -2;
+    for (const o of burbuja.cam) { const p = o.dir.dot(d); if (p > mejor) { mejor = p; m = o.k; } }
+    return m;
+  }
+  function giraBurbuja(dth, dph) {
+    if (!burbuja) return;
+    if (actual || vuelo || pedido) sal(true, true);
+    viaje = null; mandos.enabled = true;
+    esf.setFromVector3(tmp.copy(camara.position).sub(burbuja.P));
+    esf.theta -= dth; esf.phi = limita(esf.phi - dph, mandos.minPolarAngle, mandos.maxPolarAngle);
+    if (burbuja.entera && esf.radius < burbuja.lejos * 0.85) esf.radius += (burbuja.lejos - esf.radius) * 0.2;      // se venía de una foto de cerca: al girar el objeto entero la vista se aleja
+    camara.position.copy(burbuja.P).add(tmp.setFromSpherical(esf));
+    mandos.target.copy(burbuja.P); camara.lookAt(burbuja.P); mandos.update();
+    burbuja.elegida = null; v.pide();
+  }
+  function tocaPunto(k) {
+    if (!burbuja) return;
+    const viendo = viendoB();
+    if (viendo >= 0 || vuelo || pedido) { if (!(viendo === k && !vuelo)) ponFoto(k); return; }     // con una foto puesta se salta directamente a la otra
+    if (burbuja.elegida === k) { ponFoto(k); return; }                                             // segundo toque en el mismo punto: se pone la foto
+    burbuja.elegida = k;
+    // el 3D gira hasta mirar la pieza desde donde se hizo esa foto, sin acercarse: así se ve antes de decidir
+    esf.setFromVector3(tmp.copy(burbuja.cam[k].dir)); esf.phi = limita(esf.phi, mandos.minPolarAngle, mandos.maxPolarAngle); esf.radius = Math.max(camara.position.distanceTo(burbuja.P), burbuja.entera ? burbuja.lejos : 0);
+    vaA(new T.Vector3().setFromSpherical(esf).add(burbuja.P), burbuja.P, 500);
+  }
+  function puntoEn(x, y) {
+    let mejor = -1, d = Infinity;
+    const holgura = burbuja.cam.length > 20 ? 12 : 18;
+    for (const o of burbuja.pant) { const r = Math.hypot(o.x - x, o.y - y) - (o.delante ? 6 : 0); if (r < Math.max(o.r + 6, holgura) && r < d) { d = r; mejor = o.k; } }
+    return mejor;
+  }
+  function pintaBurbuja() {
+    if (!burbuja) { if (!panelB.hidden) { panelB.hidden = true; lienzoG.hidden = true; } return; }
+    const grande = modoF === "burbujon" && !actual && !vuelo, w = window.innerWidth, h = window.innerHeight, n = burbuja.cam.length, pr = window.devicePixelRatio || 1;
+    panelB.hidden = false; panelB.classList.toggle("grande", grande); lienzoG.hidden = !grande;
+    if (!posB) panelB.style.bottom = Math.round(h - document.getElementById("vistas").getBoundingClientRect().top + 8) + "px";
+    const marcada = marcadaB(), viendo = viendoB(), muchas = n > 20;
+    if (viendo >= 0) burbuja.elegida = viendo;            // al volver al 3D sigue marcada la foto que se estaba viendo
+    const clave = marcada + "|" + viendo + "|" + n;
+    if (clave !== burbuja.clave) {
+      burbuja.clave = clave;
+      const o = burbuja.cam[marcada], lejos = o.dist >= 1 ? o.dist.toFixed(1).replace(".", ",") + " m" : Math.round(o.dist * 100) + " cm";
+      nombreB.textContent = burbuja.nombre + " · " + n + (n === 1 ? " foto" : " fotos");
+      textoB.textContent = (viendo >= 0 ? "Viendo la foto " : "Foto ") + (marcada + 1) + " de " + n;
+      textoB.appendChild(document.createElement("br"));
+      textoB.appendChild(Object.assign(document.createElement("small"), { textContent: (burbuja.entera ? o.zona.nombre + " · a " : "hecha a ") + lejos }));
+      verB.hidden = viendo >= 0; seguirB.textContent = viendo >= 0 ? "Volver al 3D" : "Seguir en 3D";
+      clearTimeout(tMini);
+      tMini = setTimeout(() => { if (burbuja && burbuja.cam[marcada]) miniB.src = "fotos/" + burbuja.cam[marcada].f.c; }, 160);       // la miniatura no se baja mientras se va girando
+    }
+    // dónde se dibuja
+    enPantalla.copy(burbuja.P).project(camara);
+    const px = (enPantalla.x + 1) / 2 * w, py = (1 - enPantalla.y) / 2 * h, detras = enPantalla.z >= 1;
+    let lz, cx, cy, R;
+    if (grande) {
+      lz = lienzoG;
+      if (lz.width !== Math.round(w * pr) || lz.height !== Math.round(h * pr)) { lz.width = Math.round(w * pr); lz.height = Math.round(h * pr); }
+      cx = px; cy = py; R = limita(Math.min(w, h) * 0.27, 100, 230);
+    } else {
+      lz = lienzoB;
+      const lado = lz.clientWidth || 196;
+      if (lz.width !== Math.round(lado * pr)) { lz.width = lz.height = Math.round(lado * pr); }
+      cx = cy = lado / 2; R = lado / 2 - 11;
+    }
+    const ctx = lz.getContext("2d");
+    ctx.setTransform(pr, 0, 0, pr, 0, 0); ctx.clearRect(0, 0, lz.width, lz.height);
+    burbuja.pant = []; burbuja.enGrande = grande;
+    if (grande && detras) return;
+    const qi = qId.copy(camara.quaternion).invert();
+    const luz = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.4, R * 0.05, cx, cy, R);
+    luz.addColorStop(0, grande ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.20)"); luz.addColorStop(0.65, "rgba(255,255,255,0.03)"); luz.addColorStop(1, "rgba(255,255,255,0.11)");
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fillStyle = luz; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.stroke();
+    // en la burbuja de un lado, la pieza en el centro: un trozo de lo que se está viendo en el visor
+    if (!grande) {
+      const rc = R * 0.36, ladoV = Math.min(w, h) * (burbuja.entera ? 0.62 : 0.2), k = lienzo.width / w;
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rc, 0, 2 * Math.PI); ctx.clip();
+      ctx.fillStyle = "#14171a"; ctx.fillRect(cx - rc, cy - rc, 2 * rc, 2 * rc);
+      if (!detras) try { ctx.drawImage(lienzo, (px - ladoV / 2) * k, (py - ladoV / 2) * k, ladoV * k, ladoV * k, cx - rc, cy - rc, 2 * rc, 2 * rc); } catch (err) { /* sin miniatura */ }
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(cx, cy, rc, 0, 2 * Math.PI); ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.stroke();
+    }
+    // tres aros para que se note que es una esfera y hacia dónde está girada
+    ctx.lineWidth = 1;
+    for (const eje of [0, 1, 2]) for (let i = 0; i < 64; i++) {
+      const a = i / 64 * 2 * Math.PI, b = (i + 1) / 64 * 2 * Math.PI, p = tmp, q = tmp2;
+      if (eje === 0) { p.set(Math.cos(a), 0, Math.sin(a)); q.set(Math.cos(b), 0, Math.sin(b)); }
+      else if (eje === 1) { p.set(Math.cos(a), Math.sin(a), 0); q.set(Math.cos(b), Math.sin(b), 0); }
+      else { p.set(0, Math.sin(a), Math.cos(a)); q.set(0, Math.sin(b), Math.cos(b)); }
+      p.applyQuaternion(qi); q.applyQuaternion(qi);
+      const delante = p.z + q.z > 0;
+      if (!delante && i % 2) continue;
+      ctx.beginPath(); ctx.moveTo(cx + R * p.x, cy - R * p.y); ctx.lineTo(cx + R * q.x, cy - R * q.y);
+      ctx.strokeStyle = delante ? "rgba(255,255,255,0.36)" : "rgba(255,255,255,0.15)"; ctx.stroke();
+    }
+    // los puntos: más grande el de la foto hecha más de cerca; los de la cara de atrás, apagados
+    let dMin = Infinity, dMax = 0;
+    for (const o of burbuja.cam) { dMin = Math.min(dMin, o.dist); dMax = Math.max(dMax, o.dist); }
+    const pts = burbuja.cam.map((o) => {
+      const d = dTmp.copy(o.dir).applyQuaternion(qi), delante = d.z > -0.05;
+      const r = (grande ? (muchas ? 7 : 10) : (muchas ? 4.2 : 6.5)) * (0.8 + 0.4 * (1 - (o.dist - dMin) / (dMax - dMin + 1e-6))) * (delante ? 1 : 0.75);
+      return { k: o.k, x: cx + R * d.x, y: cy - R * d.y, z: d.z, r, delante };
+    }).sort((a, b) => a.z - b.z);
+    const punto = (o) => {
+      const es = o.k === marcada;
+      if (es) { ctx.beginPath(); ctx.arc(o.x, o.y, o.r + (grande ? 6 : 4.5), 0, 2 * Math.PI); ctx.lineWidth = 2; ctx.strokeStyle = ACENTO; ctx.stroke(); }
+      ctx.globalAlpha = o.delante ? 1 : 0.42;
+      ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 2 * Math.PI); ctx.fillStyle = es ? ACENTO : "#fff"; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(20,23,26,0.9)"; ctx.stroke();
+      if (grande && !muchas) { ctx.fillStyle = "rgba(20,23,26,0.9)"; ctx.font = "700 " + Math.round(o.r * 1.1) + "px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(o.k + 1), o.x, o.y + 0.5); }
+      ctx.globalAlpha = 1;
+    };
+    for (const o of pts) if (!o.delante) punto(o);
+    const m = pts.find((o) => o.k === marcada);
+    if (m) { ctx.beginPath(); ctx.setLineDash([4, 3]); ctx.moveTo(cx, cy); ctx.lineTo(m.x, m.y); ctx.lineWidth = 1.5; ctx.strokeStyle = ACENTO; ctx.stroke(); ctx.setLineDash([]); }
+    for (const o of pts) if (o.delante) punto(o);
+    burbuja.pant = pts;
+  }
+  lienzoB.addEventListener("pointerdown", (ev) => {
+    if (!burbuja) return;
+    try { lienzoB.setPointerCapture(ev.pointerId); } catch (err) { /* sin captura también vale */ }
+    ev.preventDefault();
+    agarre = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, t: performance.now(), movido: false };
+  });
+  lienzoB.addEventListener("pointermove", (ev) => {
+    if (!agarre || agarre.id !== ev.pointerId || !burbuja) return;
+    if (!agarre.movido && Math.hypot(ev.clientX - agarre.x0, ev.clientY - agarre.y0) < 6) return;
+    agarre.movido = true;
+    const R = (lienzoB.clientWidth || 196) / 2 - 11;
+    giraBurbuja((ev.clientX - agarre.x) / R, (ev.clientY - agarre.y) / R);        // como una bola: se arrastra y gira con el dedo
+    agarre.x = ev.clientX; agarre.y = ev.clientY;
+  });
+  lienzoB.addEventListener("pointerup", (ev) => {
+    const a = agarre; agarre = null;
+    if (!a || a.id !== ev.pointerId || a.movido || !burbuja || burbuja.enGrande) return;
+    const caja = lienzoB.getBoundingClientRect(), k = puntoEn(ev.clientX - caja.left, ev.clientY - caja.top);
+    if (k >= 0) tocaPunto(k);
+  });
+  lienzoB.addEventListener("pointercancel", () => { agarre = null; });
+  verB.addEventListener("click", () => { verB.blur(); if (burbuja) ponFoto(marcadaB()); });
+  // El panel se cambia de sitio arrastrándolo por el título
+  let mueve = null;
+  tituloB.addEventListener("pointerdown", (ev) => {
+    if (ev.target === cierraB) return;
+    const caja = panelB.getBoundingClientRect();
+    try { tituloB.setPointerCapture(ev.pointerId); } catch (err) { /* sin captura también vale */ }
+    ev.preventDefault();
+    mueve = { id: ev.pointerId, dx: ev.clientX - caja.left, dy: ev.clientY - caja.top, ancho: caja.width, alto: caja.height };
+  });
+  tituloB.addEventListener("pointermove", (ev) => {
+    if (!mueve || mueve.id !== ev.pointerId) return;
+    posB = { x: limita(ev.clientX - mueve.dx, 4, Math.max(4, window.innerWidth - mueve.ancho - 4)), y: limita(ev.clientY - mueve.dy, 4, Math.max(4, window.innerHeight - mueve.alto - 4)) };
+    panelB.style.left = posB.x + "px"; panelB.style.top = posB.y + "px"; panelB.style.right = "auto"; panelB.style.bottom = "auto";
+  });
+  tituloB.addEventListener("pointerup", () => { mueve = null; });
+  tituloB.addEventListener("pointercancel", () => { mueve = null; });
+  seguirB.addEventListener("click", () => { seguirB.blur(); if (actual || vuelo || pedido) sal(true, true); else cierraBurbuja(); });
+  cierraB.addEventListener("click", () => { if (actual || vuelo || pedido) sal(true, true); cierraBurbuja(); });
+  window.addEventListener("resize", () => { if (posB) { posB = null; panelB.style.left = panelB.style.top = panelB.style.right = ""; v.pide(); } });
+  // "Ver puntos": esconde todos los puntos (círculos de las zonas y cámaras) o los enseña todos
+  botonPuntos.addEventListener("click", () => {
+    botonPuntos.blur();
+    verPuntos = verPuntos === false;                       // la primera pulsación los esconde; la siguiente los enseña todos
+    botonPuntos.setAttribute("aria-pressed", String(verPuntos));
+    document.body.classList.toggle("sinPuntos", !verPuntos);
+    if (verPuntos && !marcas) creaMarcas();
+    v.pide();
+  });
+
   // ---------- Modo ----------
   function ponModo(m) {
-    sal(); quitaLupa();
-    modoF = m; vetada = null; sinIman = false;
+    sal(); quitaLupa(); cierraBurbuja(true);
+    modoF = m; vetada = null; sinIman = false; sinBurbuja = false;
     uLupa.value.w = m === "lupa" ? 1 : 0;
     armado = false;
     const hay = m !== "no";
@@ -517,21 +786,23 @@ export async function iniciaFotos(v) {
     document.body.classList.toggle("conFotos", hay);
     for (const k in pildoras) pildoras[k].setAttribute("aria-pressed", String(k === m));
     v.ayuda(hay ? PISTAS[m].replace("del flycase", v.objeto || "del flycase") : null);
-    if (m === "puntos" && !marcas) creaMarcas();
+    if ((m === "puntos" || verPuntos) && !marcas) creaMarcas();
+    if (esBurbuja()) abreEntera();
     v.estado.textContent = v.etiqueta();
     v.pide();
   }
   boton.addEventListener("click", () => { boton.blur(); ponModo(modoF === "no" ? "combo" : "no"); });
-  barra.addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b && b.dataset.modo !== modoF) ponModo(b.dataset.modo); });
+  barra.addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b && b.dataset.modo !== modoF) ponModo(b.dataset.modo); else if (b && esBurbuja() && !burbuja) { sinBurbuja = false; abreEntera(); } });
   hud.addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b) return; if (b === botonSalir) sal(true, true); else if (b.dataset.salto) salta(b.dataset.salto); });
   window.addEventListener("keydown", (ev) => {
+    if (ev.code === "Escape" && burbuja && !actual && !vuelo) { cierraBurbuja(); return; }
     if (!actual || v.caminando() || ev.target instanceof HTMLInputElement) return;
     const d = { ArrowLeft: "izq", ArrowRight: "der", ArrowUp: "arr", ArrowDown: "aba" }[ev.code];
     if (d && conFlechas()) { salta(d); ev.preventDefault(); } else if (ev.code === "Escape") sal(true, true);
   });
 
   // ---------- Dedos y ratón ----------
-  lienzo.addEventListener("pointerdown", (ev) => { punteros.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, t: performance.now() }); });
+  lienzo.addEventListener("pointerdown", (ev) => { if (viaje) { viaje = null; mandos.enabled = true; } punteros.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, t: performance.now() }); });
   lienzo.addEventListener("pointermove", (ev) => {
     const p = punteros.get(ev.pointerId);
     if (!p) return;
@@ -553,6 +824,7 @@ export async function iniciaFotos(v) {
     if (!p || ev.type !== "pointerup" || punteros.size || v.caminando()) return;
     const dx = ev.clientX - p.x0, dy = ev.clientY - p.y0, lejos = Math.hypot(dx, dy), corto = performance.now() - p.t < 350 && lejos < 8;
     if (modoF === "lupa" && corto) tocaLupa(ev.clientX, ev.clientY);
+    else if (modoF === "burbujon" && burbuja && burbuja.enGrande && corto) { const k = puntoEn(ev.clientX, ev.clientY); if (k >= 0) tocaPunto(k); }
     else if (modoF === "saltos" && actual && !vuelo && zoom === 1 && lejos > 40) {
       // arrastrar a la derecha gira el flycase a la derecha: la cámara pasa a la foto de la izquierda (igual que al girar el 3D)
       salta(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "izq" : "der") : (dy > 0 ? "arr" : "aba"));
@@ -578,6 +850,19 @@ export async function iniciaFotos(v) {
       v.pide();
     }
     if (modoF === "no") return false;
+    if (burbuja && (v.caminando() || burbuja.tapa !== v.tapa())) cierraBurbuja(true);
+    if (esBurbuja() && !burbuja && !sinBurbuja && !v.caminando() && v.tapa()) abreEntera();     // al cambiar de tapa, la burbuja del objeto entero de la nueva
+    if (viaje && !vuelo) {                                         // la cámara va por el 3D hacia la pieza, o gira hasta un punto de la burbuja
+      const k = Math.min(1, (ahora - viaje.t0) / viaje.dur), e = k * k * (3 - 2 * k), l0 = viaje.d0.length(), l1 = viaje.d1.length();
+      const o = tmp.lerpVectors(viaje.o0, viaje.o1, e);
+      qTmp.setFromUnitVectors(tmp2.copy(viaje.d0).normalize(), dTmp.copy(viaje.d1).normalize());
+      qId.identity().slerp(qTmp, e);
+      camara.position.copy(viaje.d0).normalize().applyQuaternion(qId).multiplyScalar(l0 + (l1 - l0) * e).add(o);
+      mandos.target.copy(o); camara.lookAt(o);
+      if (k >= 1) { viaje = null; mandos.enabled = true; mandos.update(); }
+      v.pide();
+      return true;
+    }
     const tinte = v.tinte();               // la foto lleva la misma luz que el escenario (atardecer, noche)
     for (const m of [actual && actual.mont, vuelo && vuelo.entra, vuelo && vuelo.sale, lupa && lupa.mont]) if (m) for (const mat of m.mats) mat.color.setRGB(tinte[0], tinte[1], tinte[2]);
     if ((actual || vuelo || lupa) && (v.caminando() || (actual && actual.f.tapa !== v.tapa()) || (lupa && !v.tapa()))) { sal(); quitaLupa(); return false; }
@@ -617,7 +902,7 @@ export async function iniciaFotos(v) {
   function coloca() {
     const w = window.innerWidth, h = window.innerHeight;
     if (circulos.length) {
-      const tapa = conFlechas() && !actual && !vuelo && !pedido && !v.caminando() && v.libre() && !(v.dentro && v.dentro()) ? v.tapa() : null;
+      const tapa = (conFlechas() || esBurbuja()) && !actual && !vuelo && !pedido && !v.caminando() && v.libre() && !(v.dentro && v.dentro()) ? v.tapa() : null;
       const puestos = [];                                // para que dos círculos no salgan uno encima de otro
       if (tapa !== null) for (const z of v.ZONAS) if (z.boton && !z.boton.hidden && z.punto) { enPantalla.copy(z.punto).project(camara); puestos.push([(enPantalla.x + 1) / 2 * w, (1 - enPantalla.y) / 2 * h]); }
       for (const c of circulos) {
@@ -635,7 +920,7 @@ export async function iniciaFotos(v) {
       }
     }
     if (marcas) {
-      const tapa = modoF === "puntos" && !v.caminando() ? v.tapa() : null;
+      const tapa = (modoF === "puntos" || (verPuntos && modoF !== "no" && modoF !== "lupa")) && !v.caminando() ? v.tapa() : null;
       for (const m of marcas) {
         let ver = tapa !== null && m.zona.tapa === tapa && !(actual && actual.zona === m.zona && actual.k === m.k) && camara.position.distanceTo(m.f.Cw) > 0.05 * TALLA;
         if (ver) {
@@ -646,6 +931,7 @@ export async function iniciaFotos(v) {
         if (m.b.hidden === ver) m.b.hidden = !ver;
       }
     }
+    pintaBurbuja();
     if (lupa && modoF === "lupa") {
       enPantalla.copy(lupa.P).project(camara);
       const ver = enPantalla.z < 1, x = (enPantalla.x + 1) / 2 * w, y = (1 - enPantalla.y) / 2 * h, radio = radioLupa(), pr = lienzo.width / w;
@@ -661,12 +947,13 @@ export async function iniciaFotos(v) {
   return {
     paso, coloca, sal, ponModo, vuelaA, salta, ponZoom, tocaLupa,
     arma: () => { armado = true; ultimoCambio = performance.now(); },
-    manda: () => vuelo !== null || (actual !== null && !mandos.enabled),      // la cámara la lleva este módulo
+    manda: () => vuelo !== null || viaje !== null || (actual !== null && !mandos.enabled),      // la cámara la lleva este módulo
     ocupa: () => actual !== null || vuelo !== null || pedido !== null,
     modo: () => modoF,
-    interno: () => ({ actual, vuelo, lupa, marcas, circulos }),            // para pruebas
+    interno: () => ({ actual, vuelo, lupa, marcas, circulos, burbuja, viaje, verPuntos }),            // para pruebas
     // en "saltos" y en la recomendada, tocar el círculo de una zona con fotos lleva directamente a su mejor foto
-    entraZona: (indice) => { if (modoF !== "saltos" && modoF !== "combo") return false; const z = datos.zonas.find((o) => o.indice === indice && o.tapa === v.tapa()); if (!z) return false; vuelaA(z, 0, puntoDe(z)); return true; },
+    entraZona: (indice) => { if (modoF !== "saltos" && modoF !== "combo" && !esBurbuja()) return false; const z = datos.zonas.find((o) => o.indice === indice && o.tapa === v.tapa()); if (!z) return false; if (esBurbuja()) abreBurbuja(z); else vuelaA(z, 0, puntoDe(z)); return true; },
+    abreBurbuja, abreEntera, cierraBurbuja, tocaPunto, giraBurbuja,
     estado: () => ({ modo: modoF, foto: actual ? actual.f.id : null, k: actual ? actual.k : null, zona: actual ? actual.zona.indice : null, zoom, vuelo: !!vuelo, pedido: !!pedido, op: actual ? actual.mont.op : null, fino: actual ? actual.mont.fino : null, lupa: lupa ? { foto: lupa.f ? lupa.f.id : null } : null, texturas: guardadas.size }),
     datos
   };
