@@ -541,6 +541,7 @@ mandos.autoRotateSpeed = 1.2;
 mandos.target.set(0, MODELO.alto * 0.45, 0);
 
 let modo = "solo";
+let fotos = null;                       // las fotos reales (fotos.js); null hasta que carga su lista, o si la página no las trae
 let caminando = false;                  // modo caminar: la cámara va a pie, como en un videojuego (más abajo, en "Caminar")
 let anim = null;                         // movimiento suave en curso hacia un punto tocado
 // El punto que se mira no puede salir de la caja del coche: así nunca se pierde de vista.
@@ -570,6 +571,7 @@ const VISTAS = { frontal: [35, 12, 1], lateral: [90, 6, 1], trasera: [215, 14, 1
 let ultima = "frontal";
 function mira(nombre) {
   pide();
+  if (fotos) fotos.sal();
   ultima = nombre;
   anim = null;
   minSuelto = Infinity;
@@ -759,6 +761,7 @@ setInterval(zonasCercanas, 600);
 function entraEnZona(z) {
   mandos.autoRotate = false;
   document.getElementById("giro").setAttribute("aria-pressed", "false");
+  if (fotos && fotos.entraZona(ZONAS.indexOf(z))) { cargaZona(z); return; }      // con "saltos", el círculo lleva a las fotos reales de la zona
   for (const o of ZONAS) o.boton.hidden = true;
   estado.textContent = z.nombre + (z.detalle && z.detalle.malla ? " · máx. detalle" : "");
   zonaPedida = z;
@@ -777,6 +780,7 @@ function entraEnZona(z) {
       mandos.minDistance = z.detalle ? 0.06 : 0.1;      // en las zonas de máxima densidad se puede acercar más
       mandos.maxDistance = z.d * 1.5;
       cajaActiva = new THREE.Box3().setFromCenterAndSize(z.punto, new THREE.Vector3(0.25, 0.25, 0.25));
+      if (fotos) fotos.arma();           // con el imán puesto, al llegar a la zona la vista se encaja en su foto más cercana
     } };
 }
 function saleDeZona() {
@@ -806,7 +810,7 @@ botonVolver.addEventListener("click", sueltaCamara);
 const enPantalla = new THREE.Vector3();
 function colocaZonas() {
   if (!zonasListas) return;
-  const libre = !zona && !anim && botonVolver.hidden && !caminando;
+  const libre = !zona && !anim && botonVolver.hidden && !caminando && !(fotos && fotos.ocupa());
   for (const z of ZONAS) {
     // cada círculo sale solo con la tapa como estaba cuando se midió su zona
     const toca = z.tapa === "abierta" ? (tapa === "abierta" && modo !== "calle") : (tapa === "cerrada" || modo === "calle");
@@ -831,7 +835,7 @@ lienzo.addEventListener("pointercancel", (ev) => { dedos.delete(ev.pointerId); t
 lienzo.addEventListener("pointerup", (ev) => {
   dedos.delete(ev.pointerId);
   if (!toque) return;
-  if (caminando) { toque = null; toqueAnterior = null; return; }      // a pie no hay doble toque
+  if (caminando || (fotos && fotos.ocupa())) { toque = null; toqueAnterior = null; return; }      // a pie o con una foto real puesta no hay doble toque
   const ahora = performance.now();
   const corto = ahora - toque.t < 300 && Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) < 10;
   toque = null;
@@ -886,6 +890,7 @@ function giraVista(dg, dc) {
 }
 function entraACaminar() {
   if (caminando) return;
+  if (fotos) fotos.sal();
   terminaAnim(); anim = null; minSuelto = Infinity; zonaSuelta = null;
   saleDeZona();
   mandos.autoRotate = false; document.getElementById("giro").setAttribute("aria-pressed", "false");
@@ -1008,6 +1013,20 @@ cajaAltura.addEventListener("pointerdown", (ev) => {
 for (const tipo of ["pointerup", "pointercancel", "lostpointercapture"]) cajaAltura.addEventListener(tipo, () => { paso.sube = 0; });
 cajaAltura.addEventListener("contextmenu", (ev) => ev.preventDefault());
 window.__visor.caminar = { entra: entraACaminar, sale: saleDeCaminar, paso, camina, noAtraviesa, esta: () => caminando };
+
+// ---------- Fotos reales ----------
+// Todo está en fotos.js (imán, saltos, puntos, lupa); aquí solo se le da lo que necesita del visor. Si la página no trae ese archivo
+// o la carpeta "fotos", no aparece nada y el visor sigue igual.
+import("./fotos.js").then((m) => m.iniciaFotos({ THREE, escena, camara, mandos, lienzo, renderer, ZONAS, grupoZonas, grupoZonasAb, MOVIL, quieto: sinMovimiento, estado, etiqueta, pide, puntoTocado,
+  tinte: () => ESCENARIOS[escenario].tinte || [1, 1, 1],
+  tapa: () => (modo === "calle" ? null : tapa),
+  caja: () => (tapa === "cerrada" ? CAJA : null),
+  libre: () => !caminando && !anim && modo !== "calle",
+  caminando: () => caminando,
+  suelta: sueltaCamara,
+  cabe: (p, minimo) => { minSuelto = Math.min(minSuelto, minimo); limites(); cajaActiva = cajaEntera().clone().expandByPoint(p); },
+  ayuda: (texto) => { if (!caminando) ayuda.textContent = texto || AYUDA_NORMAL; }
+})).then((f) => { fotos = f; window.__visor.fotos = f; }).catch((err) => console.warn("Sin fotos reales:", err));
 
 async function descarga(url, alRecibir) {
   const r = await fetch(url);
@@ -1193,8 +1212,9 @@ const reloj = new THREE.Clock();
 renderer.setAnimationLoop((ahora) => {
   const dt = Math.min(reloj.getDelta(), 0.1);
   const andando = camina(dt);
-  const vivo = mueveEscenario(dt) || !!anim || mandos.autoRotate || andando;
-  if (!caminando) {                      // a pie no mandan los mandos de girar: recolocarían la cámara mirando al flycase
+  const conFoto = fotos ? fotos.paso() : false;
+  const vivo = mueveEscenario(dt) || !!anim || mandos.autoRotate || andando || conFoto;
+  if (!caminando && !(fotos && fotos.manda())) {     // a pie, o volando a una foto real, no mandan los mandos de girar: recolocarían la cámara
     anima();
     sujeta();
     if (mandos.update()) pide();
@@ -1203,6 +1223,7 @@ renderer.setAnimationLoop((ahora) => {
   pendiente--;
   pinta();
   colocaZonas();
+  if (fotos) fotos.coloca();
   mideRitmo(ahora);
 });
 </script>
