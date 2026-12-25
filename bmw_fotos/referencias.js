@@ -1825,7 +1825,7 @@ body.refConduce #refPista { bottom: 100px; }
 .refV .mem button.mini { flex: none; padding: 3px 5px; min-width: 26px; line-height: 0; } .refV .mem button.mini svg { width: 16px; height: 16px; } .refV .mem button.mini:not(:has(svg)) { line-height: 1.2; }
 ` }));
   // ---------- Mapa de fondo: la foto aérea de un sitio real (ortofoto PNOA del IGN), a escala, para trazar encima paredes, bordillos y plazas ----------
-  const CLAVE_MAPA = "visor3d.mapa"; let mapaEstado = "";
+  const CLAVE_MAPA = "visor3d.mapa"; let mapaEstado = "", mapaOpc = null;      // mapaOpc: los sitios entre los que elegir cuando la dirección puede ser varias
   const mapaDatos = Object.assign({ texto: "", lat: null, lon: null, lado: 60, giro: 0, op: 100, x: 0, z: 0 }, (() => { try { return JSON.parse(localStorage.getItem(CLAVE_MAPA) || "null") || {}; } catch (err) { return {}; } })());
   const credMapa = el("div", { id: "refMapaCred", hidden: true, textContent: "Ortofoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)" }); document.body.appendChild(credMapa);
   function leeSitio(tx) {                                           // unas coordenadas escritas ("40.4169, -3.7022") o las que lleva un enlace de Google Maps
@@ -1834,20 +1834,30 @@ body.refConduce #refPista { bottom: 100px; }
   }
   const guardaMapa = () => { try { const d = mapaDatos; localStorage.setItem(CLAVE_MAPA, JSON.stringify({ texto: d.texto, lat: d.lat, lon: d.lon, lado: d.lado, giro: d.giro, op: d.op, x: d.x, z: d.z })); } catch (err) { /* sin sitio */ } };
   async function buscaMapa() {
-    const tx = mapaDatos.texto.trim(); if (!tx) { mapaEstado = "Escribe una dirección, unas coordenadas o pega un enlace de Google Maps."; pintaEd(); return; }
+    mapaOpc = null; const tx = mapaDatos.texto.trim(); if (!tx) { mapaEstado = "Escribe una dirección, unas coordenadas o pega un enlace de Google Maps."; pintaEd(); return; }
     let ll = leeSitio(tx);
     try {
       if (!ll) {
         if (/goo\.gl|maps\.app/.test(tx)) { mapaEstado = "Ese enlace corto no lleva las coordenadas. En Google Maps, botón derecho sobre el sitio y toca los números que salen arriba para copiarlos; pégalos aquí."; pintaEd(); return; }
         mapaEstado = "Buscando la dirección…"; pintaEd();
-        const j = await (await fetch("https://www.cartociudad.es/geocoder/api/geocoder/find?q=" + encodeURIComponent(tx))).json(); if (!j || j.lat == null) throw new Error("sin resultado"); ll = [+j.lat, +j.lng];
+        const lista = ((await (await fetch("https://www.cartociudad.es/geocoder/api/geocoder/candidates?q=" + encodeURIComponent(tx) + "&limit=8")).json()) || []).filter((c) => c && c.address); if (!lista.length) throw new Error("sin resultado");
+        if (lista.length > 1) { mapaOpc = lista; mapaEstado = "Hay varios sitios con ese nombre: toca el tuyo."; pintaEd(); return; }      // el buscador da varios parecidos: que elija la persona, no el primero
+        await eligeSitio(lista[0]); return;
       }
       mapaDatos.lat = ll[0]; mapaDatos.lon = ll[1]; mapaDatos.x = 0; mapaDatos.z = 0; mapaDatos.giro = 0; await cargaMapa();
     } catch (err) { mapaEstado = "No he encontrado ese sitio. Prueba con calle, número y pueblo, o con las coordenadas."; pintaEd(); }
   }
+  async function eligeSitio(c) {                                     // uno de los sitios que ha dado el buscador: se le piden las coordenadas y se carga
+    mapaOpc = null; mapaEstado = "Buscando la dirección…"; pintaEd();
+    try {
+      let lat = +c.lat, lon = +c.lng;
+      if (!lat || !lon) { const j = await (await fetch("https://www.cartociudad.es/geocoder/api/geocoder/find?q=" + encodeURIComponent(c.address) + "&type=" + encodeURIComponent(c.type || "") + (c.tip_via ? "&tip_via=" + encodeURIComponent(c.tip_via) : "") + (c.portalNumber ? "&portal=" + encodeURIComponent(c.portalNumber) : "") + "&id=" + encodeURIComponent(c.id || ""))).json(); if (!j || !+j.lat) throw new Error("sin resultado"); lat = +j.lat; lon = +j.lng; }
+      mapaDatos.lat = lat; mapaDatos.lon = lon; mapaDatos.x = 0; mapaDatos.z = 0; mapaDatos.giro = 0; await cargaMapa();
+    } catch (err) { mapaEstado = "No he podido situar ese sitio. Prueba con las coordenadas."; pintaEd(); }
+  }
   function cargaMapa() {
     const d = mapaDatos; if (d.lat == null) return Promise.resolve(); mapaEstado = "Cargando la foto aérea…"; pintaEd();
-    const R = 6378137, mx = d.lon * Math.PI / 180 * R, my = Math.log(Math.tan(Math.PI / 4 + d.lat * Math.PI / 360)) * R, h = d.lado / 2 / Math.cos(d.lat * Math.PI / 180), lado = Math.max(256, Math.min(2048, Math.round(d.lado / 0.1)));      // la foto tiene unos 25 cm por punto: pedirla más fina solo la devuelve a cuadros      // en la proyección del mapa, un metro de verdad mide 1/cos(latitud)
+    const R = 6378137, mx = d.lon * Math.PI / 180 * R, my = Math.log(Math.tan(Math.PI / 4 + d.lat * Math.PI / 360)) * R, h = d.lado / 2 / Math.cos(d.lat * Math.PI / 180), lado = Math.max(128, Math.min(2048, Math.round(d.lado / 0.25)));      // la foto tiene unos 25 cm por punto: pedirla más fina solo la devuelve a cuadros; así la suaviza la tarjeta gráfica      // en la proyección del mapa, un metro de verdad mide 1/cos(latitud)
     const url = "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=EPSG:3857&BBOX=" + [mx - h, my - h, mx + h, my + h].map((q) => q.toFixed(2)).join(",") + "&WIDTH=" + lado + "&HEIGHT=" + lado + "&FORMAT=image/jpeg";
     return new Promise((ok) => { const img = new Image(); img.crossOrigin = "anonymous";
       img.onload = () => { ponMapa(img); mapaEstado = ""; guardaMapa(); pintaEd(); ok(); };
@@ -1870,10 +1880,12 @@ body.refConduce #refPista { bottom: 100px; }
     if (mapa) de.append(fila("Girar", ...deslizador(-180, 180, 1, d.giro, (x) => { d.giro = x; colocaMapa(); }, (x) => x + "°")), fila("Mover a lo largo", ...deslizador(-d.lado / 2, d.lado / 2, 0.1, d.x, (x) => { d.x = x; colocaMapa(); }, (x) => num(x, 1) + " m")),
       fila("Mover a lo ancho", ...deslizador(-d.lado / 2, d.lado / 2, 0.1, d.z, (x) => { d.z = x; colocaMapa(); }, (x) => num(x, 1) + " m")), fila("Se ve", ...deslizador(10, 100, 5, d.op, (x) => { d.op = x; colocaMapa(); }, (x) => x + " %")), fila("", bt("Quitar el mapa", () => quitaMapa())));
     else if (d.lat != null) de.append(fila("", bt("Volver a poner el último", () => cargaMapa())));
+    if (mapaOpc) { const lis = el("div", { className: "sitios" }); for (const c of mapaOpc) lis.append(bt(c.address + (c.province && !String(c.address).includes(c.province) ? " (" + c.province + ")" : ""), () => eligeSitio(c))); de.append(lis); }
     de.append(el("p", { className: "info", textContent: mapaEstado || (mapa ? "Está a escala real y con el norte hacia arriba en el plano. Traza encima paredes, bordillos y plazas, y lleva el coche a su sitio (tócalo y arrástralo)." : "Foto aérea del Instituto Geográfico Nacional (solo España). Si escribes una dirección, se busca en su servicio CartoCiudad.") }));
     return de;
   }
   document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
+.refV .sitios { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; } .refV .sitios button { text-align: left; font-weight: 500; white-space: normal; }
 #refMapaCred { position: fixed; left: 8px; bottom: 3px; z-index: 5; font: 10px/1.2 system-ui, sans-serif; color: rgba(255, 255, 255, 0.62); pointer-events: none; text-shadow: 0 1px 2px #000; } #refMapaCred[hidden] { display: none; }
 .refV input.sitio { flex: 1 1 150px; min-width: 0; font: inherit; color: var(--texto, #e9eef2); background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 7px; padding: 5px 7px; }
 #refCoche button, #refHud button { min-height: 0; min-width: 0; }
