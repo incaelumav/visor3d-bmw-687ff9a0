@@ -99,7 +99,7 @@ export function iniciaDemo(v) {
     ["Con la tapa abierta", "Otra reconstrucción del mismo cajón, abierto", async (d) => { await d.mira(40, 30, 2.3, 2); d.pulsa("#tapa"); await d.espera(6); await d.orbita(-80, 6); d.pulsa("#tapa"); await d.espera(4); }],
     ["Modo medidas", "Largo, ancho y alto, con cuadrícula de 10 cm en el suelo", async (d) => { d.refs().medidas(true); await d.mira(60, 18, 2.4, 2.5); await d.espera(4.5); await d.mira(60, 60, 2.6, 2.5); await d.espera(3); d.refs().medidas(false); }],
     ["Referencias de tamaño", "Hombre de estatura media en España, niño de 6 años, labrador y maleta de cabina", async (d) => {
-      const r = d.refs(); await d.mira(-80, 14, 4.4, 2, 1.3, [0, -0.7]); for (const id of ["hombre", "nino6", "perro_labrador", "maleta_cabina"]) { r.pon(id); await d.espera(1.3); } r.elige(null); await d.orbita(60, 6); await d.espera(1);
+      const r = d.refs(); await d.mira(-80, 14, 4.4, 2, 1.3, [0, -0.7]); for (const id of ["hombre", "nino6", "perro_labrador", "maleta_cabina"]) { r.pon(id); await d.espera(1.3); } r.elige(null); await d.mira(75, 12, 3.6, 3.5, 1.3, [0, -0.5]); await d.orbita(-50, 6); await d.espera(1);
       const m = r.cosas[3]; if (m) { r.lleva(m, "techo"); await d.espera(3); } while (r.cosas.length) r.quita(r.cosas[0]);
     }],
     ["Al lado de un coche", "Un Seat Ibiza a escala, para hacerse una idea del tamaño", async (d) => { await d.mira(40, 20, 3, 1.5); const r = d.refs(), c = r.pon("seat_ibiza"); r.elige(null); await d.mira(25, 30, 7.2, 3, 1.0, [-0.8, 0.9]); await d.orbita(-70, 7); r.quita(c); }],
@@ -111,8 +111,16 @@ export function iniciaDemo(v) {
     const t = ++turno, d = hazDemo(t), guion = objeto.tipo === "coche" ? GUION_COCHE : GUION_CAJA; vivo = true;
     boton.setAttribute("aria-pressed", "true"); document.body.classList.add("demo"); const giro = document.getElementById("giro"); if (giro && giro.getAttribute("aria-pressed") === "true") giro.click();
     const desde = Math.max(0, (parseInt(new URLSearchParams(location.search).get("demo"), 10) || 1) - 1);          // ?demo=5 empieza en el paso 5 (para probar)
-    try { await d.libre(); for (let i = desde; i < guion.length; i++) { sigue(t); d.dice(guion[i][0], guion[i][1]); try { await guion[i][2](d); } catch (e) { if (e instanceof Parada) throw e; console.warn("Demostración, paso " + (i + 1) + ":", e); } await d.espera(0.4); } }
-    catch (e) { if (!(e instanceof Parada)) console.warn(e); }
+    try {
+      await d.libre();
+      const det = document.getElementById("detalle");                                    // siempre con el máximo detalle: se enciende "Más detalle" y se espera a que cargue
+      if (det && !det.hidden && det.getAttribute("aria-pressed") !== "true") {
+        d.dice("Cargando la versión de máximo detalle", "La demostración se enseña con todos los puntos"); det.click(); const tope = performance.now() + 150000;
+        while (performance.now() < tope) { await d.espera(0.5); const g = V().grupos && V().grupos.detalle; if (g && g.visible && g.children.length) break; }
+        await d.espera(2.5);
+      }
+      for (let i = desde; i < guion.length; i++) { sigue(t); d.dice(guion[i][0], guion[i][1]); try { await guion[i][2](d); } catch (e) { if (e instanceof Parada) throw e; console.warn("Demostración, paso " + (i + 1) + ":", e); } await d.espera(0.4); }
+    } catch (e) { if (!(e instanceof Parada)) console.warn(e); }
     if (t === turno) limpia();
   }
   function limpia() {                                // deja el visor como estaba
