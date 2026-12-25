@@ -1,6 +1,19 @@
 // Planificador de maniobras de aparcamiento (modelo de bicicleta, con marcha atrás).
 // Hybrid A* + curvas de Reeds-Shepp. Sin dependencias; vale en Node 18+ y en un Web Worker (de tipo módulo).
 // Unidades: metros y radianes. La pose del coche es la del centro del eje trasero.
+//
+// Cómo trabaja, en corto:
+//  - Se busca desde el extremo más encajonado (casi siempre la plaza) hacia el otro y luego se da la vuelta
+//    al camino: así el final queda clavado y el árbol es denso justo donde hay que afinar.
+//  - Rejilla gruesa (0,25 m, 5°, pasos de 0,4 m) en campo abierto y fina (la mitad) cerca de obstáculos;
+//    cada paso que choca a medias deja un nodo "hasta el tope". Si no hay salida, se repite afinando ×2 y ×4.
+//  - Cada pocos nodos se prueban las curvas de Reeds-Shepp (y de Dubins) hasta el destino, de barata a cara.
+//  - Primera pasada con heurística rápida; segunda, con cota inferior de verdad, solo para mejorar lo hallado.
+//  - Al final, atajos de Reeds-Shepp entre puntos del camino y fusión de tramos.
+//
+// Además de lo pedido, el resultado trae: coste, meta (eje trasero alcanzado), exacto, agotada, inverso y
+// margenUsado. Parámetros opcionales de ajuste: pacienciaMs, celda, nRumbos, paso, umbralFino, modo
+// ("directo" | "inverso"), unNivel, unaPasada, soloExacto.
 
 const PI = Math.PI, DOSPI = 2 * PI, MEDIOPI = PI / 2;
 const ahora = (typeof performance !== "undefined" && performance.now) ? () => performance.now() : () => Date.now();
@@ -646,7 +659,8 @@ export function planifica(p) {
 
   // ---------- ya en la meta ----------
   for (const g of metas) {
-    if (Math.hypot(g.x - ini.x, g.y - ini.y) <= tolPos && Math.abs(normAng(g.th - ini.th)) <= tolAng) {
+    if (Math.hypot(g.x - ini.x, g.y - ini.y) <= tolPos && Math.abs(normAng(g.th - ini.th)) <= tolAng
+      && Math.hypot(g.x - ini.x + cOff * (Math.cos(g.th) - Math.cos(ini.th)), g.y - ini.y + cOff * (Math.sin(g.th) - Math.sin(ini.th))) <= tolPos) {
       res.ok = true; res.puntos = muestrea([], ini, 0.1); res.holguraMin = hIni; res.meta = { x: g.x, y: g.y, th: g.th };
       res.coste = 0; res.exacto = false;
       return acaba("");
@@ -669,337 +683,340 @@ export function planifica(p) {
   // obstáculos cerca. escala = 1 es el nivel normal; 0,5 y 0,25 afinan cuando el normal no basta.
   // ==================================================================================
   function hazNivel(escala) {
-  const celda = celda0 * escala;
-  const nTh = Math.round((p.nRumbos || 72) / escala);
-  const paso = (p.paso || celda0 * 1.6) * escala;
-  const nx = Math.max(1, Math.ceil(W / celda)), ny = Math.max(1, Math.ceil(H / celda)), nxy = nx * ny;
-  const invCelda = 1 / celda, dTh = DOSPI / nTh, invDTh = nTh / DOSPI;
-  const celdaF = celda / 2, nThF = nTh * 2, pasoF = paso / 2, invCeldaF = 1 / celdaF, invDThF = nThF / DOSPI;
-  const nxF = nx * 2, nyF = ny * 2;
+    const celda = celda0 * escala;
+    const nTh = Math.round((p.nRumbos || 72) / escala);
+    const paso = (p.paso || celda0 * 1.6) * escala;
+    const nx = Math.max(1, Math.ceil(W / celda)), ny = Math.max(1, Math.ceil(H / celda)), nxy = nx * ny;
+    const invCelda = 1 / celda, dTh = DOSPI / nTh, invDTh = nTh / DOSPI;
+    const celdaF = celda / 2, nThF = nTh * 2, pasoF = paso / 2, invCeldaF = 1 / celdaF, invDThF = nThF / DOSPI;
+    const nxF = nx * 2, nyF = ny * 2;
 
-  // distancia de cada celda (su centro) al obstáculo o borde más cercano, hasta el umbral
-  const UMBRAL = p.umbralFino ?? Math.hypot(batalla + volDel, hw) * 0.8;   // por debajo: zona de maniobra fina
-  const claro = new Float32Array(nxy).fill(Infinity);
-  {
-    const alc = Math.max(UMBRAL, hw + m + celda) + celda;
-    for (let j = 0; j < ny; j++) {
-      const py = minY + (j + 0.5) * celda, dy = Math.min(py - minY, maxY - py);
-      for (let i = 0; i < nx; i++) {
-        const px = minX + (i + 0.5) * celda, d = Math.min(px - minX, maxX - px, dy);
-        if (d < alc) claro[j * nx + i] = d;
-      }
-    }
-    const marca = (bx0, bx1, by0, by1, dist) => {
-      const i0 = Math.max(0, Math.floor((bx0 - minX) * invCelda)), i1 = Math.min(nx - 1, Math.floor((bx1 - minX) * invCelda));
-      const j0 = Math.max(0, Math.floor((by0 - minY) * invCelda)), j1 = Math.min(ny - 1, Math.floor((by1 - minY) * invCelda));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const d = dist(minX + (i + 0.5) * celda, minY + (j + 0.5) * celda);
-        if (d < claro[j * nx + i]) claro[j * nx + i] = d;
-      }
-    };
-    for (let i = 0; i < nR; i++) {
-      const o = i * 6, ex = RD[o + 2] * Math.abs(RD[o + 4]) + RD[o + 3] * Math.abs(RD[o + 5]) + alc, ey = RD[o + 2] * Math.abs(RD[o + 5]) + RD[o + 3] * Math.abs(RD[o + 4]) + alc;
-      marca(RD[o] - ex, RD[o] + ex, RD[o + 1] - ey, RD[o + 1] + ey, (x, y) => distPuntoRect(x, y, i));
-    }
-    for (let i = 0; i < nC; i++) {
-      const cx = CD[i * 3], cy = CD[i * 3 + 1], r = CD[i * 3 + 2], e = r + alc;
-      marca(cx - e, cx + e, cy - e, cy + e, (x, y) => Math.max(0, Math.hypot(x - cx, y - cy) - r));
-    }
-  }
-  // el eje trasero nunca puede acercarse a un obstáculo menos que rEje + margen (ni al borde menos que rEje)
-  const rEje = Math.min(hw, volTras, batalla + volDel);
-  const bloq = new Uint8Array(nxy);
-  {
-    const holg = celda * 0.7072, infl = rEje + m - holg, inflB = rEje - holg;
-    for (let j = 0; j < ny; j++) {
-      const py = minY + (j + 0.5) * celda, dy = Math.min(py - minY, maxY - py);
-      for (let i = 0; i < nx; i++) {
-        const px = minX + (i + 0.5) * celda;
-        if (claro[j * nx + i] < infl || Math.min(px - minX, maxX - px, dy) < inflB) bloq[j * nx + i] = 1;
-      }
-    }
-  }
-  const celdaDe = (x, y) => Math.min(ny - 1, Math.max(0, Math.floor((y - minY) * invCelda))) * nx + Math.min(nx - 1, Math.max(0, Math.floor((x - minX) * invCelda)));
-
-  // distancia por rejilla 2D rodeando obstáculos (Dijkstra desde las dianas)
-  function dijkstra2D(dianas) {
-    const d2D = new Float32Array(nxy).fill(Infinity);
-    const mo = new Monticulo(1024);
-    for (const g of dianas) { const k = celdaDe(g.x, g.y); d2D[k] = 0; mo.push(0, k); }
-    const diag = celda * Math.SQRT2;
-    while (mo.n > 0) {
-      const k = mo.pop(), d = mo.ult;
-      if (d > d2D[k] + 1e-6) continue;
-      const i = k % nx, j = (k - i) / nx;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue;
-        const i2 = i + di, j2 = j + dj;
-        if (i2 < 0 || j2 < 0 || i2 >= nx || j2 >= ny) continue;
-        const k2 = j2 * nx + i2;
-        if (bloq[k2]) continue;
-        const d2 = d + (di && dj ? diag : celda);
-        if (d2 < d2D[k2] - 1e-6) { d2D[k2] = d2; mo.push(d2, k2); }
-      }
-    }
-    return d2D;
-  }
-
-  // primitivas en paso grueso y fino
-  function hazPrims(largoPaso) {
-    const nSub = Math.max(1, Math.round(largoPaso / DS)), ds = largoPaso / nSub, lista = [];
-    for (const d of [1, -1]) for (let ik = 0; ik < 5; ik++) {
-      const k = curvs[ik];
-      lista.push({ d, ik, k, cd: Math.cos(d * k * ds), sd: Math.sin(d * k * ds), nSub, ds });
-    }
-    return lista;
-  }
-  const primsG = hazPrims(paso), primsF = hazPrims(pasoF);
-
-  // ==================================================================================
-  // Búsqueda. inverso = true: se busca desde la meta hacia el inicio (y luego se da la vuelta
-  // al camino); así el extremo encajonado es la raíz, donde el árbol es más denso, y el final
-  // queda clavado en la meta.
-  // ==================================================================================
-  // fuerte = true: heurística con todos los cambios de marcha de la mejor curva sin obstáculos (rápida, pero
-  // puede pasarse y dejar fuera caminos mejores). fuerte = false: cota inferior de verdad (más lenta, no
-  // descarta nada mejor). cota: coste de un camino ya conocido; solo interesan los que lo mejoren.
-  // tSin: hora tope mientras no haya ningún camino.
-  function busca(inverso, fuerte, cota, tSin) {
-    const raices = inverso ? raicesMeta : [{ x: ini.x, y: ini.y, th: ini.th, g0: 0, exacto: true, meta: 0 }], dianas = inverso ? [ini] : metas;
-    const wPos = inverso ? wR : 1, wNeg = inverso ? 1 : wR;   // peso por metro según la marcha de búsqueda
-    const d2D = dijkstra2D(dianas);
-    const out = { sol: null, nodos: 0, agotada: false, sinTiempo: false };
-    if (!raices.some(q => d2D[celdaDe(q.x, q.y)] < Infinity)) { out.agotada = true; return out; }   // ni un punto podría llegar
-
-    // heurística: máximo entre la rejilla 2D y el coste de Reeds-Shepp sin obstáculos (con pesos y cambios de marcha)
-    const pres = { quedan: 28e6 };   // tope de memoria de las rejillas de esta búsqueda (en casillas de 4 bytes)
-    const HC = new Paginada(nx, ny, nTh, 2, pres, -1);
-    const wMin = Math.min(wPos, wNeg);
-    const hrsEn = (x, y, th, g0) => {
-      let hr = Infinity;
-      const c = Math.cos(th), s = Math.sin(th);
-      for (let q = 0; q < dianas.length; q++) {
-        const g = dianas[q], dx = g.x - x, dy = g.y - y;
-        const lx = (c * dx + s * dy) / R, ly = (c * dy - s * dx) / R, phi = normAng(g.th - th);
-        let l;
-        if (fuerte) l = rsCosteMin(lx, ly, phi, R * wPos, R * wNeg, wC, g0);
-        else {
-          // o se llega sin cambiar de marcha (Dubins en la marcha que se lleva), o hay al menos un cambio
-          l = wC + R * wMin * rsLargoMin(lx, ly, phi);
-          if (g0 >= 0) { const z = R * wPos * dubMin(lx, ly, phi); if (z < l) l = z; }
-          if (g0 <= 0) { const z = R * wNeg * dubMin(-lx, ly, -phi); if (z < l) l = z; }
+    // distancia de cada celda (su centro) al obstáculo o borde más cercano, hasta el umbral
+    const UMBRAL = p.umbralFino ?? Math.hypot(batalla + volDel, hw) * 0.8;   // por debajo: zona de maniobra fina
+    const claro = new Float32Array(nxy).fill(Infinity);
+    {
+      const alc = Math.max(UMBRAL, hw + m + celda) + celda;
+      for (let j = 0; j < ny; j++) {
+        const py = minY + (j + 0.5) * celda, dy = Math.min(py - minY, maxY - py);
+        for (let i = 0; i < nx; i++) {
+          const px = minX + (i + 0.5) * celda, d = Math.min(px - minX, maxX - px, dy);
+          if (d < alc) claro[j * nx + i] = d;
         }
-        if (l < hr) hr = l;
       }
-      return hr;
-    };
-    const cercaH = 1.0;   // a menos de esto de una diana la heurística se calcula en la pose exacta
-    function heur(x, y, th, c2, d) {
-      const h2 = d2D[c2];
-      if (h2 === Infinity) return Infinity;
-      let hr, cerca = false;
-      for (let q = 0; q < dianas.length; q++) { const dx = dianas[q].x - x, dy = dianas[q].y - y; if (dx * dx + dy * dy < cercaH * cercaH) cerca = true; }
-      if (cerca || d === 0) hr = hrsEn(x, y, th, d);
-      else {
-        let ith = (th * invDTh) | 0; if (ith >= nTh) ith = 0;
-        const ix = c2 % nx, iy = (c2 - ix) / nx;
-        if (HC.casilla(ix, iy, ith, d > 0 ? 0 : 1)) {
-          const arr = HC.arr, off = HC.off;
-          hr = arr[off];
-          if (hr < 0) hr = arr[off] = hrsEn(minX + (ix + 0.5) * celda, minY + (iy + 0.5) * celda, (ith + 0.5) * dTh, d);
-        } else hr = hrsEn(x, y, th, d);
+      const marca = (bx0, bx1, by0, by1, dist) => {
+        const i0 = Math.max(0, Math.floor((bx0 - minX) * invCelda)), i1 = Math.min(nx - 1, Math.floor((bx1 - minX) * invCelda));
+        const j0 = Math.max(0, Math.floor((by0 - minY) * invCelda)), j1 = Math.min(ny - 1, Math.floor((by1 - minY) * invCelda));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const d = dist(minX + (i + 0.5) * celda, minY + (j + 0.5) * celda);
+          if (d < claro[j * nx + i]) claro[j * nx + i] = d;
+        }
+      };
+      for (let i = 0; i < nR; i++) {
+        const o = i * 6, ex = RD[o + 2] * Math.abs(RD[o + 4]) + RD[o + 3] * Math.abs(RD[o + 5]) + alc, ey = RD[o + 2] * Math.abs(RD[o + 5]) + RD[o + 3] * Math.abs(RD[o + 4]) + alc;
+        marca(RD[o] - ex, RD[o] + ex, RD[o + 1] - ey, RD[o + 1] + ey, (x, y) => distPuntoRect(x, y, i));
       }
-      const a = h2 - celda;
-      return a > hr ? a : hr;
+      for (let i = 0; i < nC; i++) {
+        const cx = CD[i * 3], cy = CD[i * 3 + 1], r = CD[i * 3 + 2], e = r + alc;
+        marca(cx - e, cx + e, cy - e, cy + e, (x, y) => Math.max(0, Math.hypot(x - cx, y - cy) - r));
+      }
+    }
+    // el eje trasero nunca puede acercarse a un obstáculo menos que rEje + margen (ni al borde menos que rEje)
+    const rEje = Math.min(hw, volTras, batalla + volDel);
+    const bloq = new Uint8Array(nxy);
+    {
+      const holg = celda * 0.7072, infl = rEje + m - holg, inflB = rEje - holg;
+      for (let j = 0; j < ny; j++) {
+        const py = minY + (j + 0.5) * celda, dy = Math.min(py - minY, maxY - py);
+        for (let i = 0; i < nx; i++) {
+          const px = minX + (i + 0.5) * celda;
+          if (claro[j * nx + i] < infl || Math.min(px - minX, maxX - px, dy) < inflB) bloq[j * nx + i] = 1;
+        }
+      }
+    }
+    const celdaDe = (x, y) => Math.min(ny - 1, Math.max(0, Math.floor((y - minY) * invCelda))) * nx + Math.min(nx - 1, Math.max(0, Math.floor((x - minX) * invCelda)));
+
+    // distancia por rejilla 2D rodeando obstáculos (Dijkstra desde las dianas)
+    function dijkstra2D(dianas) {
+      const d2D = new Float64Array(nxy).fill(Infinity);
+      const mo = new Monticulo(1024);
+      for (const g of dianas) { const k = celdaDe(g.x, g.y); d2D[k] = 0; mo.push(0, k); }
+      const diag = celda * Math.SQRT2;
+      while (mo.n > 0) {
+        const k = mo.pop(), d = mo.ult;
+        if (d > d2D[k] + 1e-6) continue;
+        const i = k % nx, j = (k - i) / nx;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          if (!di && !dj) continue;
+          const i2 = i + di, j2 = j + dj;
+          if (i2 < 0 || j2 < 0 || i2 >= nx || j2 >= ny) continue;
+          const k2 = j2 * nx + i2;
+          if (bloq[k2]) continue;
+          const d2 = d + (di && dj ? diag : celda);
+          if (d2 < d2D[k2] - 1e-6) { d2D[k2] = d2; mo.push(d2, k2); }
+        }
+      }
+      return d2D;
     }
 
-    // mejor coste conocido por casilla, en la rejilla gruesa y en la fina
-    const GG = new Paginada(nx, ny, nTh, 2, pres, Infinity), GF = new Paginada(nxF, nyF, nThF, 2, pres, Infinity);
-    const SIN = 0x7fffffff;
-    let kArr = null, kOff = 0;
-    // deja en kArr/kOff la casilla de la pose y devuelve su código (≥ 0 gruesa, ≤ -2 fina, SIN si no hay memoria)
-    function casilla(x, y, th, bit, c2, fino) {
-      if (fino) {
-        let ix = ((x - minX) * invCeldaF) | 0, iy = ((y - minY) * invCeldaF) | 0, it = (th * invDThF) | 0;
-        if (ix >= nxF) ix = nxF - 1; if (iy >= nyF) iy = nyF - 1; if (it >= nThF) it = 0;
-        if (GF.casilla(ix, iy, it, bit)) { kArr = GF.arr; kOff = GF.off; return -2 - (GF.hueco * GF.tam + kOff); }
+    // primitivas en paso grueso y fino
+    function hazPrims(largoPaso) {
+      const nSub = Math.max(1, Math.round(largoPaso / DS)), ds = largoPaso / nSub, lista = [];
+      for (const d of [1, -1]) for (let ik = 0; ik < 5; ik++) {
+        const k = curvs[ik];
+        lista.push({ d, ik, k, cd: Math.cos(d * k * ds), sd: Math.sin(d * k * ds), nSub, ds });
       }
-      let it = (th * invDTh) | 0; if (it >= nTh) it = 0;
-      const ix = c2 % nx;
-      if (!GG.casilla(ix, (c2 - ix) / nx, it, bit)) return SIN;
-      kArr = GG.arr; kOff = GG.off;
-      return GG.hueco * GG.tam + kOff;
+      return lista;
     }
-    const gDe = (cod) => {
-      if (cod >= 0) { const h = (cod / GG.tam) | 0; return GG.pags[h][cod - h * GG.tam]; }
-      const v = -2 - cod, h = (v / GF.tam) | 0;
-      return GF.pags[h][v - h * GF.tam];
-    };
+    const primsG = hazPrims(paso), primsF = hazPrims(pasoF);
 
-    // nodos
-    let cap = 1 << 16, nNodos = 0;
-    let NX = new Float64Array(cap), NY = new Float64Array(cap), NT = new Float64Array(cap), NG = new Float64Array(cap), NL = new Float64Array(cap);
-    let NP = new Int32Array(cap), NM = new Int8Array(cap), NK = new Int8Array(cap), NC = new Int32Array(cap);
-    function crece() {
-      cap *= 2;
-      const f = (A, T) => { const B = new T(cap); B.set(A); return B; };
-      NX = f(NX, Float64Array); NY = f(NY, Float64Array); NT = f(NT, Float64Array); NG = f(NG, Float64Array); NL = f(NL, Float64Array);
-      NP = f(NP, Int32Array); NM = f(NM, Int8Array); NK = f(NK, Int8Array); NC = f(NC, Int32Array);
-    }
-    const abierta = new Monticulo(1 << 14);
-    let mejor = cota, sol = null, tMejora = ahora(), nodos = 0;
-    const hayCota = cota < Infinity, tLim = t0 + tiempoMs * 0.85;
-    const pac = fuerte ? Math.min(150, pacienciaMs) : pacienciaMs;
+    // ==================================================================================
+    // Búsqueda. inverso = true: se busca desde la meta hacia el inicio (y luego se da la vuelta
+    // al camino); así el extremo encajonado es la raíz, donde el árbol es más denso, y el final
+    // queda clavado en la meta.
+    // ==================================================================================
+    // fuerte = true: heurística con todos los cambios de marcha de la mejor curva sin obstáculos (rápida, pero
+    // puede pasarse y dejar fuera caminos mejores). fuerte = false: cota inferior de verdad (más lenta, no
+    // descarta nada mejor). cota: coste de un camino ya conocido; solo interesan los que lo mejoren.
+    // tSin: hora tope mientras no haya ningún camino.
+    function busca(inverso, fuerte, cota, tSin) {
+      const raices = inverso ? raicesMeta : [{ x: ini.x, y: ini.y, th: ini.th, g0: 0, exacto: true, meta: 0 }], dianas = inverso ? [ini] : metas;
+      const wPos = inverso ? wR : 1, wNeg = inverso ? 1 : wR;   // peso por metro según la marcha de búsqueda
+      const d2D = dijkstra2D(dianas);
+      const out = { sol: null, nodos: 0, agotada: false, sinTiempo: false, directo: false };
+      if (!raices.some(q => d2D[celdaDe(q.x, q.y)] < Infinity)) { out.agotada = true; return out; }   // ni un punto podría llegar
 
-    // expansión analítica: prueba los caminos de Reeds-Shepp del nodo a la diana, del más barato al más caro
-    const candTmp = [];
-    function intentaRS(id) {
-      const x = NX[id], y = NY[id], th = NT[id], g = NG[id], marcha = NM[id];
-      candTmp.length = 0;
-      for (let q = 0; q < dianas.length; q++) {
-        const ms = dianas[q], lista = rsEntre(x, y, th, ms.x, ms.y, ms.th);
-        for (let i = 0; i < lista.length; i++) {
-          const l = lista[i].l;
-          let c = 0, gg = marcha;
-          for (let j = 0; j < l.length; j++) {
-            const v = l[j], largo = Math.abs(v) * R;
-            if (largo < 1e-7) continue;
-            const d = v > 0 ? 1 : -1;
-            c += largo * (d > 0 ? wPos : wNeg);
-            if (gg !== 0 && d !== gg) c += wC;
-            gg = d;
+      // heurística: máximo entre la rejilla 2D y el coste de Reeds-Shepp sin obstáculos (con pesos y cambios de marcha)
+      const pres = { quedan: 28e6 };   // tope de memoria de las rejillas de esta búsqueda (en casillas de 4 bytes)
+      const HC = new Paginada(nx, ny, nTh, 2, pres, -1);
+      const wMin = Math.min(wPos, wNeg);
+      const hrsEn = (x, y, th, g0) => {
+        let hr = Infinity;
+        const c = Math.cos(th), s = Math.sin(th);
+        for (let q = 0; q < dianas.length; q++) {
+          const g = dianas[q], dx = g.x - x, dy = g.y - y;
+          const lx = (c * dx + s * dy) / R, ly = (c * dy - s * dx) / R, phi = normAng(g.th - th);
+          let l;
+          if (fuerte) l = rsCosteMin(lx, ly, phi, R * wPos, R * wNeg, wC, g0);
+          else {
+            // o se llega sin cambiar de marcha (Dubins en la marcha que se lleva), o hay al menos un cambio
+            l = wC + R * wMin * rsLargoMin(lx, ly, phi);
+            if (g0 >= 0) { const z = R * wPos * dubMin(lx, ly, phi); if (z < l) l = z; }
+            if (g0 <= 0) { const z = R * wNeg * dubMin(-lx, ly, -phi); if (z < l) l = z; }
           }
-          if (g + c < mejor - 1e-6) { lista[i].coste = c; lista[i].diana = q; candTmp.push(lista[i]); }
+          if (l < hr) hr = l;
+        }
+        return hr;
+      };
+      const cercaH = 1.0;   // a menos de esto de una diana la heurística se calcula en la pose exacta
+      function heur(x, y, th, c2, d) {
+        const h2 = d2D[c2];
+        if (h2 === Infinity) return Infinity;
+        let hr, cerca = false;
+        for (let q = 0; q < dianas.length; q++) { const dx = dianas[q].x - x, dy = dianas[q].y - y; if (dx * dx + dy * dy < cercaH * cercaH) cerca = true; }
+        if (cerca || d === 0) hr = hrsEn(x, y, th, d);
+        else {
+          let ith = (th * invDTh) | 0; if (ith >= nTh) ith = 0;
+          const ix = c2 % nx, iy = (c2 - ix) / nx;
+          if (HC.casilla(ix, iy, ith, d > 0 ? 0 : 1)) {
+            const arr = HC.arr, off = HC.off;
+            hr = arr[off];
+            if (hr < 0) hr = arr[off] = hrsEn(minX + (ix + 0.5) * celda, minY + (iy + 0.5) * celda, (ith + 0.5) * dTh, d);
+          } else hr = hrsEn(x, y, th, d);
+        }
+        const a = h2 - celda;
+        return a > hr ? a : hr;
+      }
+
+      // mejor coste conocido por casilla, en la rejilla gruesa y en la fina
+      const GG = new Paginada(nx, ny, nTh, 2, pres, Infinity), GF = new Paginada(nxF, nyF, nThF, 2, pres, Infinity);
+      const SIN = 0x7fffffff;
+      let kArr = null, kOff = 0;
+      // deja en kArr/kOff la casilla de la pose y devuelve su código (≥ 0 gruesa, ≤ -2 fina, SIN si no hay memoria)
+      function casilla(x, y, th, bit, c2, fino) {
+        if (fino) {
+          let ix = ((x - minX) * invCeldaF) | 0, iy = ((y - minY) * invCeldaF) | 0, it = (th * invDThF) | 0;
+          if (ix >= nxF) ix = nxF - 1; if (iy >= nyF) iy = nyF - 1; if (it >= nThF) it = 0;
+          if (GF.casilla(ix, iy, it, bit)) { kArr = GF.arr; kOff = GF.off; return -2 - (GF.hueco * GF.tam + kOff); }
+        }
+        let it = (th * invDTh) | 0; if (it >= nTh) it = 0;
+        const ix = c2 % nx;
+        if (!GG.casilla(ix, (c2 - ix) / nx, it, bit)) return SIN;
+        kArr = GG.arr; kOff = GG.off;
+        return GG.hueco * GG.tam + kOff;
+      }
+      const gDe = (cod) => {
+        if (cod >= 0) { const h = (cod / GG.tam) | 0; return GG.pags[h][cod - h * GG.tam]; }
+        const v = -2 - cod, h = (v / GF.tam) | 0;
+        return GF.pags[h][v - h * GF.tam];
+      };
+
+      // nodos
+      let cap = 1 << 16, nNodos = 0;
+      let NX = new Float64Array(cap), NY = new Float64Array(cap), NT = new Float64Array(cap), NG = new Float64Array(cap), NL = new Float64Array(cap);
+      let NP = new Int32Array(cap), NM = new Int8Array(cap), NK = new Int8Array(cap), NC = new Int32Array(cap);
+      function crece() {
+        cap *= 2;
+        const f = (A, T) => { const B = new T(cap); B.set(A); return B; };
+        NX = f(NX, Float64Array); NY = f(NY, Float64Array); NT = f(NT, Float64Array); NG = f(NG, Float64Array); NL = f(NL, Float64Array);
+        NP = f(NP, Int32Array); NM = f(NM, Int8Array); NK = f(NK, Int8Array); NC = f(NC, Int32Array);
+      }
+      const abierta = new Monticulo(1 << 14);
+      let mejor = cota, sol = null, tMejora = ahora(), nodos = 0;
+      const hayCota = cota < Infinity, tLim = t0 + tiempoMs * 0.85;
+      const pac = fuerte ? Math.min(150, pacienciaMs) : pacienciaMs;
+
+      // expansión analítica: prueba los caminos de Reeds-Shepp del nodo a la diana, del más barato al más caro
+      const candTmp = [];
+      function intentaRS(id) {
+        const x = NX[id], y = NY[id], th = NT[id], g = NG[id], marcha = NM[id];
+        candTmp.length = 0;
+        for (let q = 0; q < dianas.length; q++) {
+          const ms = dianas[q], lista = rsEntre(x, y, th, ms.x, ms.y, ms.th);
+          for (let i = 0; i < lista.length; i++) {
+            const l = lista[i].l;
+            let c = 0, gg = marcha;
+            for (let j = 0; j < l.length; j++) {
+              const v = l[j], largo = Math.abs(v) * R;
+              if (largo < 1e-7) continue;
+              const d = v > 0 ? 1 : -1;
+              c += largo * (d > 0 ? wPos : wNeg);
+              if (gg !== 0 && d !== gg) c += wC;
+              gg = d;
+            }
+            if (g + c < mejor - 1e-6) { lista[i].coste = c; lista[i].diana = q; candTmp.push(lista[i]); }
+          }
+        }
+        if (!candTmp.length) return;
+        candTmp.sort((a, b) => a.coste - b.coste);
+        for (let i = 0; i < candTmp.length; i++) {
+          const cd = candTmp[i];
+          if (g + cd.coste >= mejor - 1e-6) break;
+          const tr = rsATramos(cd);
+          if (tramosLibres(x, y, th, tr)) {
+            mejor = g + cd.coste; sol = { id, cola: tr, diana: cd.diana, exacto: true }; tMejora = ahora();
+            break;
+          }
         }
       }
-      if (!candTmp.length) return;
-      candTmp.sort((a, b) => a.coste - b.coste);
-      for (let i = 0; i < candTmp.length; i++) {
-        const cd = candTmp[i];
-        if (g + cd.coste >= mejor - 1e-6) break;
-        const tr = rsATramos(cd);
-        if (tramosLibres(x, y, th, tr)) {
-          mejor = g + cd.coste; sol = { id, cola: tr, diana: cd.diana, exacto: true }; tMejora = ahora();
-          break;
+
+      // raíces
+      while (cap < raices.length) crece();
+      for (const q of raices) {
+        const c2 = celdaDe(q.x, q.y);
+        const id = nNodos++;
+        NP[id] = -1; NC[id] = -1; NG[id] = Infinity;
+        if (d2D[c2] === Infinity) continue;
+        let th = q.th; if (th < 0) th += DOSPI;
+        NX[id] = q.x; NY[id] = q.y; NT[id] = th; NG[id] = q.g0; NL[id] = 0; NM[id] = 0; NK[id] = 2;
+        abierta.push(q.g0 + heur(q.x, q.y, th, c2, 0), id);
+        intentaRS(id);
+      }
+
+      const tol2 = tolPos * tolPos;
+      let vuelta = 0;
+      while (abierta.n > 0) {
+        if ((++vuelta & 63) === 0) {
+          const t = ahora();
+          if (sol || hayCota) { if (t > tLim || t - tMejora > pac) break; }
+          else if (t > tSin) { out.sinTiempo = true; break; }
         }
-      }
-    }
+        const id = abierta.pop(), f = abierta.ult;
+        if (f >= mejor - 1e-6) { abierta.n = 0; break; }
+        const g = NG[id], marcha = NM[id], cod = NC[id];
+        if (cod !== -1 && g > gDe(cod) + 1e-4) continue;   // superado por otro camino a la misma casilla
+        nodos++;
+        // expansión analítica: siempre al principio, luego cada pocos nodos
+        if (nodos <= 400 || nodos % (nodos <= 5000 ? 3 : 8) === 0) intentaRS(id);
 
-    // raíces
-    while (cap < raices.length) crece();
-    for (const q of raices) {
-      const c2 = celdaDe(q.x, q.y);
-      const id = nNodos++;
-      NP[id] = -1; NC[id] = -1; NG[id] = Infinity;
-      if (d2D[c2] === Infinity) continue;
-      let th = q.th; if (th < 0) th += DOSPI;
-      NX[id] = q.x; NY[id] = q.y; NT[id] = th; NG[id] = q.g0; NL[id] = 0; NM[id] = 0; NK[id] = 2;
-      abierta.push(q.g0 + heur(q.x, q.y, th, c2, 0), id);
-      intentaRS(id);
-    }
+        const x0 = NX[id], y0 = NY[id], th0 = NT[id], ik0 = NK[id];
+        const c0 = Math.cos(th0), s0 = Math.sin(th0);
+        const fino0 = claro[celdaDe(x0, y0)] < UMBRAL;
+        const prims = fino0 ? primsF : primsG;
+        // ¿hay alguna meta a tiro de un paso? (solo buscando hacia delante se acepta llegar "dentro de tolerancia")
+        let hayCerca = false;
+        if (!inverso) {
+          const al = prims[0].nSub * prims[0].ds + tolPos;
+          for (let q = 0; q < dianas.length; q++) { const dx = dianas[q].x - x0, dy = dianas[q].y - y0; if (dx * dx + dy * dy <= al * al) hayCerca = true; }
+        }
 
-    const tol2 = tolPos * tolPos;
-    let vuelta = 0;
-    while (abierta.n > 0) {
-      if ((++vuelta & 63) === 0) {
-        const t = ahora();
-        if (sol || hayCota) { if (t > tLim || t - tMejora > pac) break; }
-        else if (t > tSin) { out.sinTiempo = true; break; }
-      }
-      const id = abierta.pop(), f = abierta.ult;
-      if (f >= mejor - 1e-6) { abierta.n = 0; break; }
-      const g = NG[id], marcha = NM[id], cod = NC[id];
-      if (cod !== -1 && g > gDe(cod) + 1e-4) continue;   // superado por otro camino a la misma casilla
-      nodos++;
-      // expansión analítica: siempre al principio, luego cada pocos nodos
-      if (nodos <= 400 || nodos % (nodos <= 5000 ? 3 : 8) === 0) intentaRS(id);
-
-      const x0 = NX[id], y0 = NY[id], th0 = NT[id], ik0 = NK[id];
-      const c0 = Math.cos(th0), s0 = Math.sin(th0);
-      const fino0 = claro[celdaDe(x0, y0)] < UMBRAL;
-      const prims = fino0 ? primsF : primsG;
-      // ¿hay alguna meta a tiro de un paso? (solo buscando hacia delante se acepta llegar "dentro de tolerancia")
-      let hayCerca = false;
-      if (!inverso) {
-        const al = prims[0].nSub * prims[0].ds + tolPos;
-        for (let q = 0; q < dianas.length; q++) { const dx = dianas[q].x - x0, dy = dianas[q].y - y0; if (dx * dx + dy * dy <= al * al) hayCerca = true; }
-      }
-
-      for (let ip = 0; ip < 10; ip++) {
-        const pr = prims[ip], d = pr.d, k = pr.k, ds = pr.ds, nSub = pr.nSub;
-        const w = d > 0 ? wPos : wNeg;
-        const cambio = marcha !== 0 && d !== marcha;
-        let gBase = g + (cambio ? wC : 0);
-        if (marcha !== 0) { const dk = pr.ik - ik0; gBase += PEN_GIRO * (dk < 0 ? -dk : dk); }
-        if (gBase >= mejor) continue;
-        let c = c0, s = s0, x = x0, y = y0, jLibre = 0;
-        let jTol = 0, eTol = Infinity, qTol = 0;
-        const xc = k !== 0 ? x0 - s0 / k : 0, yc = k !== 0 ? y0 + c0 / k : 0;
-        for (let j = 1; j <= nSub; j++) {
-          let c2, s2, x2, y2;
-          if (k !== 0) { c2 = c * pr.cd - s * pr.sd; s2 = s * pr.cd + c * pr.sd; x2 = xc + s2 / k; y2 = yc - c2 / k; }
-          else { c2 = c; s2 = s; x2 = x0 + d * ds * j * c; y2 = y0 + d * ds * j * s; }
-          if (choca(x2, y2, c2, s2)) break;
-          c = c2; s = s2; x = x2; y = y2; jLibre = j;
-          if (hayCerca) {
-            const th = th0 + d * k * ds * j;
-            for (let q = 0; q < dianas.length; q++) {
-              const dx = dianas[q].x - x, dy = dianas[q].y - y, dd = dx * dx + dy * dy;
-              if (dd <= tol2) {
-                const da = Math.abs(normAng(dianas[q].th - th));
-                if (da <= tolAng) { const e = Math.sqrt(dd) / tolPos + da / tolAng; if (e < eTol) { eTol = e; jTol = j; qTol = q; } }
+        for (let ip = 0; ip < 10; ip++) {
+          const pr = prims[ip], d = pr.d, k = pr.k, ds = pr.ds, nSub = pr.nSub;
+          const w = d > 0 ? wPos : wNeg;
+          const cambio = marcha !== 0 && d !== marcha;
+          let gBase = g + (cambio ? wC : 0);
+          if (marcha !== 0) { const dk = pr.ik - ik0; gBase += PEN_GIRO * (dk < 0 ? -dk : dk); }
+          if (gBase >= mejor) continue;
+          let c = c0, s = s0, x = x0, y = y0, jLibre = 0;
+          let jTol = 0, eTol = Infinity, qTol = 0;
+          const xc = k !== 0 ? x0 - s0 / k : 0, yc = k !== 0 ? y0 + c0 / k : 0;
+          for (let j = 1; j <= nSub; j++) {
+            let c2, s2, x2, y2;
+            if (k !== 0) { c2 = c * pr.cd - s * pr.sd; s2 = s * pr.cd + c * pr.sd; x2 = xc + s2 / k; y2 = yc - c2 / k; }
+            else { c2 = c; s2 = s; x2 = x0 + d * ds * j * c; y2 = y0 + d * ds * j * s; }
+            if (choca(x2, y2, c2, s2)) break;
+            c = c2; s = s2; x = x2; y = y2; jLibre = j;
+            if (hayCerca) {
+              const th = th0 + d * k * ds * j;
+              for (let q = 0; q < dianas.length; q++) {
+                const dx = dianas[q].x - x, dy = dianas[q].y - y, dd = dx * dx + dy * dy;
+                if (dd <= tol2) {
+                  const da = Math.abs(normAng(dianas[q].th - th));
+                  // también el centro de la carrocería tiene que quedar dentro de la tolerancia
+                  const ex = dx + cOff * (Math.cos(dianas[q].th) - c), ey = dy + cOff * (Math.sin(dianas[q].th) - s);
+                  if (da <= tolAng && ex * ex + ey * ey <= tol2) { const e = Math.sqrt(dd) / tolPos + da / tolAng; if (e < eTol) { eTol = e; jTol = j; qTol = q; } }
+                }
               }
             }
           }
+          if (jTol > 0) {
+            const largo = ds * jTol, cT = g + largo * w + (cambio ? wC : 0) + SESGO;
+            if (cT < mejor - 1e-6) { mejor = cT; sol = { id, cola: [{ marcha: d, curv: k, largo }], diana: qTol, exacto: false }; tMejora = ahora(); }
+          }
+          if (jLibre === 0) continue;
+          // si el paso choca a medias, se guarda el punto hasta donde llega ("hasta el tope")
+          const largo = ds * jLibre, gN = gBase + largo * w;
+          if (gN >= mejor) continue;
+          let th = th0 + d * k * largo; if (th < 0) th += DOSPI; else if (th >= DOSPI) th -= DOSPI;
+          let ix = ((x - minX) * invCelda) | 0, iy = ((y - minY) * invCelda) | 0;
+          if (ix >= nx) ix = nx - 1; if (iy >= ny) iy = ny - 1;
+          const c2 = iy * nx + ix;
+          let codN = casilla(x, y, th, d > 0 ? 0 : 1, c2, claro[c2] < UMBRAL);
+          if (codN === SIN) continue;
+          if (gN >= kArr[kOff] - 1e-4) {
+            // un tope que no sale de la casilla de su padre se guarda igualmente (una sola vez por rama)
+            if (jLibre < nSub && cod !== -1 && codN === cod && d === marcha) codN = -1;
+            else continue;
+          }
+          const hN = heur(x, y, th, c2, d);
+          if (hN === Infinity || gN + hN >= mejor) continue;
+          if (codN !== -1) kArr[kOff] = gN;
+          if (nNodos === cap) crece();
+          const nid = nNodos++;
+          NX[nid] = x; NY[nid] = y; NT[nid] = th; NG[nid] = gN; NL[nid] = largo; NP[nid] = id; NM[nid] = d; NK[nid] = pr.ik; NC[nid] = codN;
+          abierta.push(gN + hN, nid);
         }
-        if (jTol > 0) {
-          const largo = ds * jTol, cT = g + largo * w + (cambio ? wC : 0) + SESGO;
-          if (cT < mejor - 1e-6) { mejor = cT; sol = { id, cola: [{ marcha: d, curv: k, largo }], diana: qTol, exacto: false }; tMejora = ahora(); }
-        }
-        if (jLibre === 0) continue;
-        // si el paso choca a medias, se guarda el punto hasta donde llega ("hasta el tope")
-        const largo = ds * jLibre, gN = gBase + largo * w;
-        if (gN >= mejor) continue;
-        let th = th0 + d * k * largo; if (th < 0) th += DOSPI; else if (th >= DOSPI) th -= DOSPI;
-        let ix = ((x - minX) * invCelda) | 0, iy = ((y - minY) * invCelda) | 0;
-        if (ix >= nx) ix = nx - 1; if (iy >= ny) iy = ny - 1;
-        const c2 = iy * nx + ix;
-        let codN = casilla(x, y, th, d > 0 ? 0 : 1, c2, claro[c2] < UMBRAL);
-        if (codN === SIN) continue;
-        if (gN >= kArr[kOff] - 1e-4) {
-          // un tope que no sale de la casilla de su padre se guarda igualmente (una sola vez por rama)
-          if (jLibre < nSub && cod !== -1 && codN === cod && d === marcha) codN = -1;
-          else continue;
-        }
-        const hN = heur(x, y, th, c2, d);
-        if (hN === Infinity || gN + hN >= mejor) continue;
-        if (codN !== -1) kArr[kOff] = gN;
-        if (nNodos === cap) crece();
-        const nid = nNodos++;
-        NX[nid] = x; NY[nid] = y; NT[nid] = th; NG[nid] = gN; NL[nid] = largo; NP[nid] = id; NM[nid] = d; NK[nid] = pr.ik; NC[nid] = codN;
-        abierta.push(gN + hN, nid);
       }
-    }
-    if (abierta.n === 0 && !out.sinTiempo) out.agotada = true;
-    out.nodos = nodos;
-    if (!sol) return out;
+      if (abierta.n === 0 && !out.sinTiempo) out.agotada = true;
+      out.nodos = nodos;
+      if (!sol) return out;
 
-    // reconstrucción (en el sentido de la búsqueda)
-    let tr = [], raiz = sol.id;
-    for (let id = sol.id; NP[id] >= 0; id = NP[id]) { tr.push({ marcha: NM[id], curv: curvs[NK[id]], largo: NL[id] }); raiz = NP[id]; }
-    tr.reverse();
-    tr = tr.concat(sol.cola);
-    if (inverso) {
-      // el mismo camino recorrido al revés: orden inverso y marcha contraria
+      // reconstrucción (en el sentido de la búsqueda)
+      let tr = [], raiz = sol.id;
+      for (let id = sol.id; NP[id] >= 0; id = NP[id]) { tr.push({ marcha: NM[id], curv: curvs[NK[id]], largo: NL[id] }); raiz = NP[id]; }
       tr.reverse();
-      for (const t of tr) t.marcha = -t.marcha;
-      const q = raices[raiz];
-      out.sol = { tramos: fusiona(tr), exacto: q.exacto, meta: metas[q.meta] };
-    } else out.sol = { tramos: fusiona(tr), exacto: sol.exacto, meta: metas[sol.diana] };
-    return out;
-  }
+      out.directo = tr.length === 0 && sol.exacto;   // curva sin obstáculos de punta a punta
+      tr = tr.concat(sol.cola);
+      if (inverso) {
+        // el mismo camino recorrido al revés: orden inverso y marcha contraria
+        tr.reverse();
+        for (const t of tr) t.marcha = -t.marcha;
+        const q = raices[raiz];
+        out.sol = { tramos: fusiona(tr), exacto: q.exacto, meta: metas[q.meta] };
+      } else out.sol = { tramos: fusiona(tr), exacto: sol.exacto, meta: metas[sol.diana] };
+      return out;
+    }
 
-  return busca;
+    return busca;
   }
 
   // raíces de la búsqueda inversa: cada meta exacta y, con una pequeña pena, poses vecinas dentro de la tolerancia
@@ -1007,14 +1024,21 @@ export function planifica(p) {
   metas.forEach((g, iMeta) => {
     raicesMeta.push({ x: g.x, y: g.y, th: g.th, g0: 0, exacto: true, meta: iMeta });
     if (p.soloExacto) return;
-    const c = Math.cos(g.th), s = Math.sin(g.th), t = tolPos * 0.98, d = t * Math.SQRT1_2;
-    for (const [a, b] of [[0, 0], [t, 0], [-t, 0], [0, t], [0, -t], [d, d], [d, -d], [-d, d], [-d, -d]])
-      for (const e of [0, 1, -1]) {
+    // la tolerancia de posición vale a la vez para el eje trasero y para el centro de la carrocería:
+    // se gira sobre el punto medio entre los dos y se desplaza lo que quede de tolerancia
+    const c = Math.cos(g.th), s = Math.sin(g.th), mx = g.x + 0.5 * cOff * c, my = g.y + 0.5 * cOff * s;
+    for (const e of [0, 1, -1]) {
+      if (e && !tolAng) continue;
+      const da = e * tolAng * 0.98, t = tolPos * 0.98 - 0.5 * cOff * 2 * Math.abs(Math.sin(da / 2));
+      if (t < 0) continue;
+      const th = g.th + da, c2 = Math.cos(th), s2 = Math.sin(th), d = t * Math.SQRT1_2;
+      for (const [a, b] of [[0, 0], [t, 0], [-t, 0], [0, t], [0, -t], [d, d], [d, -d], [-d, d], [-d, -d]]) {
         if (!a && !b && !e) continue;
-        if ((!tolPos && (a || b)) || (!tolAng && e)) continue;
-        const q = { x: g.x + a * c - b * s, y: g.y + a * s + b * c, th: normAng(g.th + e * tolAng * 0.98), g0: SESGO * ((a || b ? 0.5 : 0) + (e ? 0.5 : 0)), exacto: false, meta: iMeta };
-        if (!choca(q.x, q.y, Math.cos(q.th), Math.sin(q.th))) raicesMeta.push(q);
+        if ((a || b) && t < 1e-4) continue;
+        const q = { x: mx - 0.5 * cOff * c2 + a * c - b * s, y: my - 0.5 * cOff * s2 + a * s + b * c, th: normAng(th), g0: SESGO * ((a || b ? 0.5 : 0) + (e ? 0.5 : 0)), exacto: false, meta: iMeta };
+        if (!choca(q.x, q.y, c2, s2)) raicesMeta.push(q);
       }
+    }
   });
 
   // ---------- mejora: atajos de Reeds-Shepp entre puntos del camino ----------
@@ -1099,7 +1123,7 @@ export function planifica(p) {
   if (!r.sol) return acaba(r.sinTiempo ? "tiempo" : "sin_camino");
   let s1 = atajos(r.sol.tramos, r.sol.exacto, r.sol.meta, Math.min(tFin - 15, ahora() + 0.1 * tiempoMs));
   // segunda pasada: sin descartar nada que pueda ser mejor, y solo en busca de algo que mejore lo que hay
-  let agotada = false;
+  let agotada = r.directo;
   const mejoraCon = (n) => {
     const rb = nivel(n)(inverso, false, s1.coste, tFin);
     res.nodos += rb.nodos; agotada = rb.agotada;
@@ -1109,10 +1133,11 @@ export function planifica(p) {
     }
   };
   const cambios = (tr) => { let n = 0; for (let i = 1; i < tr.length; i++) if (tr[i].marcha !== tr[i - 1].marcha) n++; return n; };
-  if (p.unaPasada !== true) {
+  // (si la curva sin obstáculos ha valido tal cual, no hay nada que rascar)
+  if (p.unaPasada !== true && !r.directo) {
     if (ahora() < t0 + tiempoMs * 0.7) mejoraCon(niv);
     // con tres maniobras o más suele ser un sitio justo: se mira si afinando salen menos
-    if (niv + 1 < nNiv && cambios(s1.tramos) >= 2 && ahora() < t0 + tiempoMs * 0.6) mejoraCon(niv + 1);
+    for (let n = niv + 1; n < nNiv && cambios(s1.tramos) >= 2 && ahora() < t0 + tiempoMs * 0.6; n++) mejoraCon(n);
   }
   const tramos = s1.tramos, exacto = s1.exacto, meta = s1.meta;
 
