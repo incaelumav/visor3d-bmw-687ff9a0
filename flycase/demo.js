@@ -65,9 +65,9 @@ export function iniciaDemo(v) {
       const f = d.fotos(); if (!f) return; f.ponModo("burbuja"); await d.espera(1); const z = d.zonaFotos("faro"); if (z) { f.abreBurbuja(z); await d.espera(3.5); f.tocaPunto(0); await d.espera(4.5); f.tocaPunto(1); await d.espera(4.5); }
       f.cierraBurbuja(true); f.ponModo("no"); await d.espera(1); await d.libre();
     }],
-    ["Modo medidas", "Largo, ancho, alto, batalla, vías y voladizos, con la ficha del coche", async (d) => { await d.mira(90, 8, 1.35, 2); d.refs().medidas(true); await d.espera(5); await d.mira(60, 55, 1.6, 2.5); await d.espera(4); }],
+    ["Modo medidas", "Largo, ancho, alto, batalla, vías y voladizos, con la ficha del coche", async (d) => { await d.mira(90, 8, 1.35, 2); d.refs().medidas(true); const fi = document.getElementById("refFicha"); if (fi && innerWidth >= 700) fi.classList.remove("plegada"); await d.espera(5); await d.mira(60, 55, 1.6, 2.5); await d.espera(4); }],
     ["Círculo de giro", "11 m de diámetro: lo que necesita para dar la vuelta, con las ruedas a tope", async (d) => { d.refs().maniobra("giro"); await d.espera(0.2); await d.mira(-60, 60, 4.7, 2.5, 0.2, [-1.7, 4.5]); await d.espera(12.5); }],
-    ["Aparcar en línea", "Sale del hueco y vuelve a entrar marcha atrás, entre un Golf y un Ibiza a escala", async (d) => { d.refs().maniobra("linea"); await d.espera(0.2); await d.mira(-115, 40, 3.1, 2.5, 0.2, [1.5, -0.6]); await d.espera(15.5); d.refs().medidas(false); await d.espera(0.6); }],
+    ["Aparcar en línea", "Sale del hueco y vuelve a entrar marcha atrás, entre un Golf y un Ibiza a escala", async (d) => { const fi = document.getElementById("refFicha"); if (fi) fi.classList.add("plegada"); d.refs().maniobra("linea"); await d.espera(0.2); await d.mira(-115, 40, 3.1, 2.5, 0.2, [1.5, -0.6]); await d.espera(15.5); d.refs().medidas(false); await d.espera(0.6); }],
     ["Referencias de tamaño", "Hombre y mujer de estatura media en España, un niño de 6 años y un labrador", async (d) => {
       const r = d.refs(); await d.mira(105, 9, 1.65, 2, 0.55); for (const id of ["hombre", "mujer", "nino6", "perro_labrador"]) { r.pon(id); await d.espera(1.3); } r.elige(null); await d.orbita(-65, 6); await d.espera(1);
     }],
