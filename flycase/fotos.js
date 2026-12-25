@@ -66,6 +66,8 @@ export async function iniciaFotos(v) {
   let pedido = null;                // foto que se está bajando para volar a ella
   let zoom = 1;                     // ampliación de la foto (1 = campo de visión normal del visor)
   let guinada = 0, cabeceo = 0;     // hacia dónde se mira con la foto ampliada
+  let base = null;                  // en fotos hechas muy desde arriba (o abajo): la orientación de la propia foto; guinada y cabeceo se cuentan desde ella
+  let enderezando = false;          // al salir de una de esas fotos, el horizonte vuelve a su sitio poco a poco
   let armado = false;               // el imán solo salta después de que el usuario haya movido la vista
   let vetada = null;                // la foto de la que se acaba de salir: el imán no vuelve a ella hasta que uno se aleja
   let sinIman = false;              // se salió a propósito ("Seguir en 3D"): el imán no coge ninguna foto hasta alejarse de esa
@@ -74,6 +76,21 @@ export async function iniciaFotos(v) {
   const punteros = new Map();
   const uLupa = { value: new T.Vector4(0, 0, 1, 0) };
   const ARRIBA = new T.Vector3(0, 1, 0), tmp = new T.Vector3(), tmp2 = new T.Vector3();
+  const EJE_Z = new T.Vector3(0, 0, 1), qTmp = new T.Quaternion(), eTmp = new T.Euler();
+  // Una foto hecha mirando muy hacia abajo no tiene horizonte: si la cámara del visor se empeña en llevarlo derecho, la foto sale
+  // girada en pantalla. En esas fotos la cámara coge el giro de la propia foto, y se ve tal como se encuadró.
+  function alabeoDe(f) {
+    const w = T.MathUtils.smoothstep(Math.abs(f.fre.y), 0.5, 0.8);
+    if (w === 0) return 0;
+    qTmp.setFromRotationMatrix(new T.Matrix4().lookAt(f.Cw, tmp.copy(f.Cw).add(f.fre), ARRIBA));
+    const up0 = new T.Vector3(0, 1, 0).applyQuaternion(qTmp), der0 = new T.Vector3(1, 0, 0).applyQuaternion(qTmp);
+    return w * Math.atan2(f.aba.dot(der0), -f.aba.dot(up0));          // el "arriba" de la foto es -aba
+  }
+  function direccion() {             // de la dirección de la cámara a guinada y cabeceo (desde la foto, si lleva su propio giro)
+    camara.getWorldDirection(tmp);
+    if (base) tmp.applyQuaternion(qTmp.copy(base).invert());
+    guinada = Math.atan2(-tmp.x, -tmp.z); cabeceo = Math.asin(limita(tmp.y, -1, 1));
+  }
   const limita = T.MathUtils.clamp;
   const TALLA = v.talla || 1;       // las distancias de abajo están pensadas para un objeto de un metro; en uno mayor se estiran
   const zonasDe = (tapa) => datos.zonas.filter((z) => z.tapa === tapa);
@@ -252,6 +269,8 @@ export async function iniciaFotos(v) {
         if (z1 > 1.15) hacia = mira; else z1 = 1;
       } else mira = null;
       const q1 = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(f.Cw, hacia, ARRIBA));
+      const al = alabeoDe(f);
+      if (al) q1.multiply(qTmp.setFromAxisAngle(EJE_Z, al));
       const lejos = camara.position.distanceTo(f.Cw) / TALLA;
       vuelo = { t0: performance.now(), dur: v.quieto ? 1 : limita(350 + lejos * 900, 450, 900), p0: camara.position.clone(), q0: camara.quaternion.clone(), p1: f.Cw, q1, z0: zoom, z1, mira, sale: actual ? actual.mont : null, entra: mont, zona, k, f, prof };
       v.pide();
@@ -259,6 +278,12 @@ export async function iniciaFotos(v) {
   }
   function encaja() {
     const { f, prof } = actual;
+    const al = alabeoDe(f);
+    enderezando = false;
+    if (al) {
+      base = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(f.Cw, tmp.copy(f.Cw).add(f.fre), ARRIBA)).multiply(qTmp.setFromAxisAngle(EJE_Z, al));
+      camara.up.set(0, 1, 0).applyQuaternion(camara.quaternion);       // el mando de girar respeta el giro con el que se llegó
+    } else { base = null; camara.up.copy(ARRIBA); }
     if (zoom > 1) mandos.target.copy(f.Cw).add(camara.getWorldDirection(tmp).multiplyScalar(prof));     // se llegó mirando a un punto, no al centro de la foto
     else mandos.target.copy(f.Cw).addScaledVector(f.fre, prof);
     mandos.minPolarAngle = 0.02; mandos.maxPolarAngle = Math.PI - 0.02;
@@ -269,7 +294,7 @@ export async function iniciaFotos(v) {
     mandos.enabled = modoF !== "saltos";
     mandos.update();
     if (zoom > 1) {                                                // ampliada: la vista la lleva este módulo (arrastrar recorre la foto)
-      camara.getWorldDirection(tmp); guinada = Math.atan2(-tmp.x, -tmp.z); cabeceo = Math.asin(limita(tmp.y, -1, 1));
+      direccion();
       mandos.enabled = false; orienta();
     }
     refresca();
@@ -288,6 +313,7 @@ export async function iniciaFotos(v) {
     if (zoom !== 1) { zoom = 1; camara.zoom = 1; camara.updateProjectionMatrix(); recoloca = true; }
     if (actual) {
       vetada = actual.f;
+      if (base) { base = null; enderezando = true; }
       if (recoloca) mandos.target.copy(camara.position).add(camara.getWorldDirection(tmp).multiplyScalar(actual.prof));
       restaura();
       if (recoloca) mandos.update();
@@ -295,7 +321,10 @@ export async function iniciaFotos(v) {
     }
     refresca(); v.pide();
   }
-  function orienta() { camara.rotation.set(cabeceo, guinada, 0, "YXZ"); }
+  function orienta() {
+    if (base) camara.quaternion.copy(base).multiply(qTmp.setFromEuler(eTmp.set(cabeceo, guinada, 0, "YXZ")));
+    else camara.rotation.set(cabeceo, guinada, 0, "YXZ");
+  }
   // Ampliar la foto: se estrecha el campo de visión, la cámara no se mueve. Lo que hay bajo el cursor se queda bajo el cursor.
   function zoomMaximoDe(f) { return Math.max(2, 1.5 * f.fy * Math.tan(T.MathUtils.degToRad(camara.fov / 2)) * 2 / lienzo.height); }
   function zoomMaximo() { return actual ? zoomMaximoDe(actual.f) : 1; }
@@ -304,7 +333,7 @@ export async function iniciaFotos(v) {
     z = limita(z, 1, zoomMaximo());
     if (z === zoom) return;
     if (zoom === 1) {                                              // a partir de aquí la vista la lleva este módulo
-      camara.getWorldDirection(tmp); guinada = Math.atan2(-tmp.x, -tmp.z); cabeceo = Math.asin(limita(tmp.y, -1, 1));
+      direccion();
       mandos.enabled = false;
     }
     if (sx !== undefined) {
@@ -315,6 +344,7 @@ export async function iniciaFotos(v) {
     zoom = z; camara.zoom = z; camara.updateProjectionMatrix();
     orienta();
     if (z === 1) {                                                 // de vuelta al tamaño normal: se puede volver a girar
+      if (base) camara.up.set(0, 1, 0).applyQuaternion(camara.quaternion);
       mandos.target.copy(camara.position).add(camara.getWorldDirection(tmp).multiplyScalar(actual.prof));
       mandos.enabled = modoF !== "saltos";
       if (mandos.enabled) mandos.update();
@@ -541,6 +571,12 @@ export async function iniciaFotos(v) {
   const enPantalla = new T.Vector3();
   function paso() {
     const ahora = performance.now();
+    if (enderezando && !actual && !vuelo) {                        // el horizonte vuelve a su sitio después de una foto hecha desde arriba
+      camara.up.lerp(ARRIBA, 0.18).normalize();
+      if (camara.up.angleTo(ARRIBA) < 0.01) { camara.up.copy(ARRIBA); enderezando = false; }
+      if (mandos.enabled) mandos.update();
+      v.pide();
+    }
     if (modoF === "no") return false;
     const tinte = v.tinte();               // la foto lleva la misma luz que el escenario (atardecer, noche)
     for (const m of [actual && actual.mont, vuelo && vuelo.entra, vuelo && vuelo.sale, lupa && lupa.mont]) if (m) for (const mat of m.mats) mat.color.setRGB(tinte[0], tinte[1], tinte[2]);
