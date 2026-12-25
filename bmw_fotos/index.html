@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>BMW Serie 3 en 3D</title>
+<meta name="claude:search" content="Visor 3D de un BMW Serie 3 reconstruido a partir de fotos con gaussian splatting. Se gira con un dedo y se acerca con dos, con botones para ver el frontal, el lateral, la trasera y la vista desde arriba, y escenarios para ver el coche en un estudio, en carretera de día, al atardecer, de noche con farolas que pasan o en la calle donde se fotografió. En carretera se puede regular la velocidad o dejarla parada. Pantalla completa oscura con el coche en el centro. Prueba de reconstrucción para un visor de coches de concesionario.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Un solo mundo visual, oscuro: el coche ocupa la pantalla y los mandos flotan encima. */
+  --fondo: #1b1f23;
+  --panel: rgba(20, 23, 26, 0.78);
+  --linea: rgba(214, 222, 228, 0.22);
+  --texto: #e9eef2;
+  --tenue: #9aa7b1;
+  --acento: #ffb224; /* ámbar de intermitente */
+  --titulo: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --cuerpo: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto); font-family: var(--cuerpo); overflow: hidden; }
+#lienzo { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.barra { position: fixed; left: 0; right: 0; display: flex; gap: 10px; padding: 12px 16px; pointer-events: none; }
+.barra > * { pointer-events: auto; }
+#arriba { top: 0; align-items: center; justify-content: space-between; background: linear-gradient(var(--panel), transparent); }
+h1 { font-family: var(--titulo); font-weight: 600; font-size: 22px; letter-spacing: 0.02em; margin: 0; text-wrap: balance; }
+#estado { font-size: 13px; color: var(--tenue); border: 1px solid var(--linea); border-radius: 999px; padding: 4px 10px; background: var(--panel); white-space: nowrap; }
+#abajo { bottom: 0; flex-direction: column; align-items: center; padding-bottom: max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--panel)); }
+#vistas { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+button { font: 500 15px var(--cuerpo); color: var(--texto); background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 10px 14px; min-height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); }
+button:disabled { opacity: 0.6; }
+#ayuda { font-size: 13px; color: var(--tenue); margin: 0; text-align: center; }
+#carga { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--fondo); padding: 16px; text-align: center; }
+#carga p { margin: 0; max-width: 34ch; }
+#pista { width: min(260px, 70vw); height: 6px; border-radius: 3px; background: var(--linea); overflow: hidden; }
+#relleno { height: 100%; width: 0%; background: var(--acento); transition: width 0.2s; }
+@media (prefers-reduced-motion: reduce) { #relleno { transition: none; } }
+@media (orientation: landscape) and (max-height: 520px) {
+  /* móvil tumbado: los botones pasan a una columna a la derecha para no tapar las ruedas */
+  #abajo { left: auto; top: 0; bottom: 0; right: 0; justify-content: center; background: none; padding: 12px max(12px, env(safe-area-inset-right)) 12px 12px; }
+  #vistas { flex-direction: column; flex-wrap: nowrap; gap: 5px; }
+  #vistas button { min-height: 38px; padding: 6px 12px; }
+  #ayuda { display: none; }
+}
+#zonas { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.zona { position: absolute; left: 0; top: 0; width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; }
+.zona::after { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid var(--acento); background: rgba(20, 23, 26, 0.5); }
+#volver { position: fixed; top: 100px; left: 16px; }
+#velocidad { display: flex; align-items: center; gap: 10px; font-size: 14px; min-height: 40px; padding: 4px 14px; border: 1px solid var(--linea); border-radius: 999px; background: var(--panel); }
+#velocidad[hidden] { display: none; }
+#velocidad input { width: 140px; height: 32px; margin: 0; accent-color: var(--acento); touch-action: pan-y; }
+#velocidad output { min-width: 7ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--acento); }
+@media (orientation: landscape) and (max-height: 520px) {
+  /* móvil tumbado: el mando de velocidad va abajo a la izquierda, fuera de la columna de botones */
+  #velocidad { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: 12px; }
+}
+#diag { position: fixed; right: 8px; top: 100px; font: 12px monospace; color: #9fe870; background: rgba(0,0,0,0.55); padding: 2px 6px; border-radius: 4px; pointer-events: none; z-index: 9; }
+#escenarios { position: fixed; top: 50px; left: 0; right: 0; display: flex; gap: 6px; padding: 0 16px; overflow-x: auto; justify-content: safe center; scrollbar-width: none; pointer-events: none; }
+#escenarios::-webkit-scrollbar { display: none; }
+#escenarios button { pointer-events: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; white-space: nowrap; border-radius: 999px; flex: none; }
+[hidden] { display: none !important; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+    "@sparkjsdev/spark": "https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="lienzo" aria-label="Vista 3D del coche"></canvas>
+<div id="zonas"></div>
+<button type="button" id="volver" hidden>Ver coche entero</button>
+
+<div class="barra" id="arriba">
+  <h1>BMW Serie 3</h1>
+  <span id="estado">cargando</span>
+</div>
+
+<div id="escenarios" role="group" aria-label="Escenario">
+  <button type="button" data-escenario="estudio" aria-pressed="true">Estudio</button>
+  <button type="button" data-escenario="carretera" aria-pressed="false">Carretera</button>
+  <button type="button" data-escenario="atardecer" aria-pressed="false">Atardecer</button>
+  <button type="button" data-escenario="noche" aria-pressed="false">Noche</button>
+  <button type="button" data-escenario="calle" aria-pressed="false">Calle real</button>
+</div>
+
+<div class="barra" id="abajo">
+  <label id="velocidad" hidden>
+    <span>Velocidad</span>
+    <input type="range" id="mandoVelocidad" min="0" max="200" step="10" value="90">
+    <output id="textoVelocidad" for="mandoVelocidad">90 km/h</output>
+  </label>
+  <div id="vistas">
+    <button type="button" data-vista="frontal">Frontal</button>
+    <button type="button" data-vista="lateral">Lateral</button>
+    <button type="button" data-vista="trasera">Trasera</button>
+    <button type="button" data-vista="arriba">Desde arriba</button>
+    <button type="button" id="giro" aria-pressed="false">Girar solo</button>
+    <button type="button" id="detalle" aria-pressed="false">Más detalle</button>
+  </div>
+  <p id="ayuda">Un dedo gira, dos acercan. Toca un círculo, o da dos toques, para ver una zona de cerca.</p>
+</div>
+
+<div id="carga">
+  <p id="mensaje">Descargando el coche</p>
+  <div id="pista"><div id="relleno"></div></div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { SparkRenderer, SplatMesh, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode } from "@sparkjsdev/spark";
+
+// Ficha del modelo. Las posiciones están en el sistema de las fotos; el visor las gira para que el coche quede derecho.
+const MODELO = {
+  solo: { archivos: ["bmw_solo.spz"], megas: 4.4 },                       // solo el coche, versión ligera (168.000 puntos)
+  detalle: { archivos: ["bmw_coche3_a.spz", "bmw_coche3_b.spz"], megas: 38.6 }, // solo el coche, versión densa (1.996.000 puntos) en dos mitades
+  conDetalle: true,                                                       // false en las páginas donde no cabe la versión densa
+  conCalle: true,                                                         // false en las páginas donde no caben los archivos de la calle
+  calle: { archivos: ["bmw_cerca.spz", "bmw_fondo.spz"], megas: 36.6 },   // coche con su entorno, y fondo lejano aparte
+  centroSuelo: [0.0545, 1.552, 0.9234],   // punto del suelo bajo el centro del coche
+  arriba: [0.0123, -0.902, -0.4316],      // normal del suelo
+  ejeLargo: [-0.9642, 0.1037, -0.2442],   // dirección del largo del coche
+  largo: 4.07, ancho: 1.72, alto: 1.27,   // medidas en unidades del modelo
+  frente: 90,                             // giro que deja el frontal mirando a la cámara
+  distanciaFotos: 4.2                     // distancia media a la que se hicieron las fotos
+};
+
+const lienzo = document.getElementById("lienzo");
+const mensaje = document.getElementById("mensaje");
+const relleno = document.getElementById("relleno");
+const estado = document.getElementById("estado");
+const carga = document.getElementById("carga");
+const botonVolver = document.getElementById("volver");
+
+// ---------- Rendimiento ----------
+// En móvil se pinta con menos píxeles, cada punto se recorta un poco antes y la versión densa reparte sus puntos
+// según lo que se mira (más donde se acerca la cámara). Si aun así va lento, se bajan los píxeles por escalones.
+// Además solo se pinta cuando algo cambia, para no calentar el teléfono con la imagen quieta.
+const parametros = new URLSearchParams(location.search);
+const MOVIL = parametros.has("movil") || window.matchMedia("(pointer: coarse)").matches;
+if (parametros.get("denso") === "3840") MODELO.detalle.archivos = ["bmw_coche_a.spz", "bmw_coche_b.spz"];     // pasada anterior, para comparar (solo en local)
+const TOPE_PX = Math.min(window.devicePixelRatio || 1, MOVIL ? 1.5 : 2);
+const ESCALONES = [TOPE_PX, 1.25, 1, 0.85, 0.7].filter((v, i) => i === 0 || v < TOPE_PX);
+const PUNTOS_MOVIL = 600000;           // puntos a la vez de la versión densa en móvil
+let escalon = 0;
+let pendiente = 60;                    // fotogramas que quedan por pintar aunque nada se mueva
+function pide(n = 40) { if (n > pendiente) pendiente = n; }
+let ocupado = Infinity;                // hasta cuándo no se mide el ritmo (cargas y cambios de escenario dan tirones propios)
+const renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: "high-performance" });
+renderer.setPixelRatio(ESCALONES[0]);
+renderer.setClearColor(0x1b1f23);
+const escena = new THREE.Scene();
+const camara = new THREE.PerspectiveCamera(50, 1, 0.05, 200);
+const spark = new SparkRenderer(Object.assign({ renderer, maxStdDev: Math.sqrt(MOVIL ? 5 : 8), onDirty: () => pide() },
+  MOVIL ? { lodSplatCount: PUNTOS_MOVIL } : {}));
+escena.add(spark);
+
+// Pintado fino. Una pantalla normal guarda cada color con 8 bits, y al sumar miles de puntos casi transparentes (las zonas de
+// máximo detalle tienen la mayoría así) cada suma se redondea: el aluminio salía rosado y con velo. Por eso se pinta primero en
+// un lienzo intermedio de 16 bits por color y se copia a la pantalla al final, con un grano mínimo para que no se vean escalones.
+// En PC va siempre; en móvil solo con ?fino (cuesta memoria y velocidad). Si el aparato no lo admite se sigue pintando como antes. ?sinfino lo apaga y ?fino lo fuerza, para comparar.
+let finoPosible = !parametros.has("sinfino") && renderer.capabilities.isWebGL2 &&
+  (renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float"));
+const usaFino = () => finoPosible && (!MOVIL || parametros.has("fino"));
+let lienzoFino = null;
+const tamFino = new THREE.Vector2();
+const matCopia = new THREE.RawShaderMaterial({
+  glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { t: { value: null } },
+  vertexShader: "in vec3 position; in vec2 uv; out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+  fragmentShader: `precision highp float; uniform sampler2D t; in vec2 vUv; out vec4 color;
+    float azar(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+    void main() { vec3 c = texture(t, vUv).rgb + (azar(gl_FragCoord.xy) - 0.5) / 255.0; color = vec4(c, 1.0); }`,
+});
+const escenaCopia = new THREE.Scene(), camaraCopia = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const mallaCopia = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), matCopia); mallaCopia.frustumCulled = false; escenaCopia.add(mallaCopia);
+function pinta() {
+  if (!usaFino()) {
+    if (lienzoFino) { lienzoFino.dispose(); lienzoFino = null; }
+    renderer.render(escena, camara);
+    return;
+  }
+  renderer.getDrawingBufferSize(tamFino);
+  if (!lienzoFino) {
+    lienzoFino = new THREE.WebGLRenderTarget(tamFino.x, tamFino.y, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+    // Así three.js y Spark lo tratan como si fuera la pantalla: mismos colores y misma mezcla, solo que con más precisión.
+    lienzoFino.isXRRenderTarget = true; lienzoFino.texture.colorSpace = THREE.SRGBColorSpace;
+    matCopia.uniforms.t.value = lienzoFino.texture;
+  } else if (lienzoFino.width !== tamFino.x || lienzoFino.height !== tamFino.y) lienzoFino.setSize(tamFino.x, tamFino.y);
+  renderer.setRenderTarget(lienzoFino);
+  const gl = renderer.getContext();
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {     // este aparato no sabe: se vuelve a lo de siempre
+    finoPosible = false; renderer.setRenderTarget(null); lienzoFino.dispose(); lienzoFino = null;
+    renderer.render(escena, camara);
+    return;
+  }
+  renderer.render(escena, camara);
+  renderer.setRenderTarget(null);
+  renderer.render(escenaCopia, camaraCopia);
+}
+
+// El coche queda con el largo sobre el eje X, el suelo en y = 0 y su centro en el origen.
+const ex = new THREE.Vector3(...MODELO.ejeLargo).normalize();
+const ey = new THREE.Vector3(...MODELO.arriba).normalize();
+const ez = new THREE.Vector3().crossVectors(ex, ey).normalize();
+const c = new THREE.Vector3(...MODELO.centroSuelo);
+const colocar = new THREE.Matrix4().set(
+  ex.x, ex.y, ex.z, -ex.dot(c),
+  ey.x, ey.y, ey.z, -ey.dot(c),
+  ez.x, ez.y, ez.z, -ez.dot(c),
+  0, 0, 0, 1);
+function grupoColocado() {
+  const g = new THREE.Group();
+  g.applyMatrix4(colocar);
+  escena.add(g);
+  return g;
+}
+const grupos = { solo: grupoColocado(), detalle: grupoColocado(), calle: grupoColocado() };
+grupos.detalle.visible = false;
+grupos.calle.visible = false;
+
+// Suelo de estudio: un disco que se funde con el fondo, con una sombra suave bajo el coche.
+function sueloDeEstudio() {
+  const N = 1024, lado = 16, cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d");
+  const luz = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  luz.addColorStop(0, "#565d64"); luz.addColorStop(0.45, "#30363b"); luz.addColorStop(1, "#1b1f23");
+  g.fillStyle = luz; g.fillRect(0, 0, N, N);
+  const k = N / lado;
+  g.save(); g.translate(N / 2, N / 2); g.scale((MODELO.largo * 0.56) * k, (MODELO.ancho * 0.62) * k);
+  const sombra = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  sombra.addColorStop(0, "rgba(0,0,0,0.85)"); sombra.addColorStop(0.7, "rgba(0,0,0,0.55)"); sombra.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = sombra; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const malla = new THREE.Mesh(new THREE.PlaneGeometry(lado, lado), new THREE.MeshBasicMaterial({ map: tex }));
+  malla.rotation.x = -Math.PI / 2;
+  malla.position.y = 0.012;
+  escena.add(malla);
+  return malla;
+}
+const suelo = sueloDeEstudio();
+
+// ---------- Escenarios ----------
+// El coche lleva la luz de sus fotos "pintada": aquí se cambia lo de alrededor (cielo, suelo, niebla), se tiñe el coche
+// para que case y, de noche, unas luces falsas recorren la chapa al pasar las farolas. No son reflejos reales.
+const ESCENARIOS = {
+  estudio: { nombre: "estudio" },
+  carretera: { nombre: "carretera", arriba: "#4f7fb8", horizonte: "#cfdbe6", campo: "#6f7d55", sol: [0.35, 0.8, -0.5], cSol: "#fff6e0", brilloSol: 0.5,
+    tinte: [1, 1, 1], luzSuelo: [1, 1, 1], estrellas: 0,
+    foto: "cielo_dia.jpg", solU: 0.579, tono: [1, 1, 1], niebla: "#aab0c1" },
+  atardecer: { nombre: "atardecer", arriba: "#27376b", horizonte: "#f2a05a", campo: "#5a4a3c", sol: [-0.5, 0.1, 0.86], cSol: "#ffb060", brilloSol: 1.4,
+    tinte: [1.0, 0.84, 0.72], luzSuelo: [0.82, 0.68, 0.64], estrellas: 0,
+    foto: "cielo_atardecer.jpg", solU: 0.644, tono: [1, 1, 1], niebla: "#8f8482" },
+  noche: { nombre: "noche", arriba: "#03050b", horizonte: "#111c33", campo: "#0c1016", sol: [0.4, 0.5, 0.75], cSol: "#cfd8ff", brilloSol: 0.25,
+    tinte: [0.12, 0.14, 0.22], luzSuelo: [0.075, 0.085, 0.125], estrellas: 1, farolas: true,
+    foto: "cielo_noche.jpg", solU: 0.622, tono: [0.42, 0.52, 0.95], potencia: 3, color: 0.3, niebla: "#06080e" },
+  calle: { nombre: "calle real" }
+};
+const PERIODO = 11;          // largo de una raya de carril más su hueco
+const TRAMO = 26;            // separación entre farolas
+const N_FAROLAS = 12;        // por cada lado
+const cielo = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 24), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { cArriba: { value: new THREE.Color() }, cHorizonte: { value: new THREE.Color() }, cSuelo: { value: new THREE.Color() },
+    cSol: { value: new THREE.Color() }, sol: { value: new THREE.Vector3(0, 1, 0) }, brilloSol: { value: 0 }, estrellas: { value: 0 } },
+  vertexShader: "varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `
+    uniform vec3 cArriba, cHorizonte, cSuelo, cSol, sol; uniform float brilloSol, estrellas; varying vec3 vDir;
+    float azar(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    void main() {
+      vec3 d = normalize(vDir); float h = d.y;
+      vec3 c = h > 0.0 ? mix(cHorizonte, cArriba, pow(h, 0.45)) : mix(cHorizonte, cSuelo, pow(min(-h * 8.0, 1.0), 0.6));
+      float s = max(dot(d, normalize(sol)), 0.0);
+      c += cSol * brilloSol * (pow(s, 700.0) * 4.0 + pow(s, 28.0) * 0.5 + pow(s, 4.0) * 0.14);
+      if (estrellas > 0.0 && h > 0.02) {
+        vec3 q = floor(d * 520.0); float e = azar(q);
+        c += vec3(step(0.9993, e)) * estrellas * (0.45 + 0.55 * azar(q + 7.0)) * smoothstep(0.02, 0.3, h);
+      }
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }` }));
+cielo.renderOrder = -10; cielo.frustumCulled = false; cielo.visible = false; escena.add(cielo);
+// Cielos reales: panoramas 360 de Poly Haven (licencia CC0), reducidos a 4096 x 2048. El cielo dibujado de arriba
+// se ve mientras baja la foto y se queda si la foto no carga.
+const geoFoto = new THREE.SphereGeometry(150, 64, 32); geoFoto.scale(-1, 1, 1);
+// "potencia" oscurece lo apagado y deja lo brillante: de noche hunde la bruma y conserva estrellas y Vía Láctea
+const cieloFoto = new THREE.Mesh(geoFoto, new THREE.ShaderMaterial({
+  depthWrite: false, fog: false,
+  uniforms: { mapa: { value: null }, tono: { value: new THREE.Color(1, 1, 1) }, potencia: { value: 1 }, color: { value: 1 } },
+  vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `
+    uniform sampler2D mapa; uniform vec3 tono; uniform float potencia, color; varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(mapa, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, color) * pow(max(l, 0.0001), potencia - 1.0) * tono;
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }` }));
+cieloFoto.renderOrder = -10; cieloFoto.frustumCulled = false; cieloFoto.visible = false; escena.add(cieloFoto);
+const cargadorFotos = new THREE.TextureLoader();
+let fotoPuesta = null;
+function colocaFoto(e) {
+  // gira la foto para que su sol (columna solU) quede en la dirección "sol" del escenario
+  cieloFoto.rotation.y = (e.solU - 0.5) * 2 * Math.PI + Math.PI - Math.atan2(e.sol[2], e.sol[0]);
+  cieloFoto.material.uniforms.tono.value.setRGB(e.tono[0], e.tono[1], e.tono[2]);
+  cieloFoto.material.uniforms.potencia.value = e.potencia || 1;
+  cieloFoto.material.uniforms.color.value = e.color === undefined ? 1 : e.color;
+  cieloFoto.visible = true; cielo.visible = false;
+}
+function ponFoto(e) {
+  cieloFoto.visible = false;
+  if (!e.foto) return;
+  if (fotoPuesta === e.foto) { colocaFoto(e); return; }
+  cargadorFotos.load(e.foto, (t) => {
+    if (ESCENARIOS[escenario] !== e) { t.dispose(); return; }
+    t.colorSpace = THREE.SRGBColorSpace;
+    const u = cieloFoto.material.uniforms.mapa;
+    if (u.value) u.value.dispose();                                    // solo una foto en memoria a la vez
+    u.value = t;
+    fotoPuesta = e.foto; colocaFoto(e); pide();
+  }, undefined, () => {});
+}
+
+function texturaCarretera() {
+  // una pieza que se repite a lo largo: asfalto con arcenes, líneas de borde continuas y dos líneas discontinuas (tres carriles)
+  const W = 256, H = 2048, ANCHO = 64, k = H / ANCHO, cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d"), z = (u) => H / 2 + u * k;
+  g.fillStyle = "#77805f"; g.fillRect(0, 0, W, H);                                   // cuneta
+  g.fillStyle = "#3d3f43"; g.fillRect(0, z(-5.6), W, 11.2 * k);                      // asfalto
+  for (let i = 0; i < 9000; i++) {                                                    // grano del asfalto
+    const v = 50 + Math.random() * 40;
+    g.fillStyle = "rgba(" + v + "," + v + "," + (v + 4) + ",0.5)";
+    g.fillRect(Math.random() * W, z(-5.6) + Math.random() * 11.2 * k, 1.5, 1.5);
+  }
+  g.fillStyle = "#e4e2d6";
+  for (const u of [-4.85, 4.85]) g.fillRect(0, z(u) - 2.5, W, 5);                     // líneas de borde
+  for (const u of [-1.6, 1.6]) g.fillRect(0, z(u) - 2.2, W * 4 / PERIODO, 4.4);       // discontinuas
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+const LARGO_VIA = PERIODO * 26;
+const texVia = texturaCarretera(); texVia.repeat.set(LARGO_VIA / PERIODO, 1);
+const via = new THREE.Mesh(new THREE.PlaneGeometry(LARGO_VIA, 64), new THREE.MeshBasicMaterial({ map: texVia }));
+via.rotation.x = -Math.PI / 2; via.position.y = 0.004; via.visible = false; escena.add(via);
+const campo = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshBasicMaterial({ color: 0x77805f }));
+campo.rotation.x = -Math.PI / 2; campo.position.y = -0.02; campo.visible = false; escena.add(campo);
+
+function texturaMancha(dentro, fuera, medio = 0.55, fuerzaMedio = "0.45)") {
+  const N = 256, cv = document.createElement("canvas"); cv.width = cv.height = N;
+  const g = cv.getContext("2d"), d = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  d.addColorStop(0, dentro); d.addColorStop(medio, fuera.replace("0)", fuerzaMedio)); d.addColorStop(1, fuera);
+  g.fillStyle = d; g.fillRect(0, 0, N, N);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// sombra bajo el coche en los escenarios de carretera (se pinta antes que el coche)
+const sombra = new THREE.Mesh(new THREE.PlaneGeometry(MODELO.largo * 1.25, MODELO.ancho * 1.45),
+  new THREE.MeshBasicMaterial({ map: texturaMancha("rgba(0,0,0,0.9)", "rgba(0,0,0,0)"), transparent: true, depthWrite: false, fog: false }));
+sombra.rotation.x = -Math.PI / 2; sombra.position.y = 0.02; sombra.renderOrder = -5; sombra.visible = false; escena.add(sombra);
+
+// farolas de la noche: poste, punto de luz y charco de luz en el asfalto
+const farolas = new THREE.Group(); farolas.visible = false; escena.add(farolas);
+const texLuz = texturaMancha("rgba(255,214,150,1)", "rgba(255,170,80,0)");
+const matPoste = new THREE.MeshBasicMaterial({ color: 0x0b0d10 });
+const matCharco = new THREE.MeshBasicMaterial({ map: texLuz, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, fog: false });
+const matFoco = new THREE.SpriteMaterial({ map: texLuz, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+const postes = [];
+for (let i = 0; i < N_FAROLAS * 2; i++) {
+  const lado = i % 2 ? 1 : -1, f = new THREE.Group();
+  const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 7, 8), matPoste); poste.position.set(0, 3.5, lado * 7.6);
+  const brazo = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.4), matPoste); brazo.position.set(0, 7, lado * 6.5);
+  const foco = new THREE.Sprite(matFoco); foco.position.set(0, 6.9, lado * 5.4); foco.scale.set(2.6, 2.6, 1); foco.renderOrder = -3;
+  const charco = new THREE.Mesh(new THREE.PlaneGeometry(17, 13), matCharco); charco.rotation.x = -Math.PI / 2; charco.position.set(0, 0.012, lado * 4.6); charco.renderOrder = -4;
+  f.add(poste, brazo, foco, charco);
+  f.userData = { base: Math.floor(i / 2) * TRAMO + (lado > 0 ? TRAMO / 2 : 0), lado };
+  farolas.add(f); postes.push(f);
+}
+// luces falsas sobre el coche: una por lado, sigue a la farola más cercana y multiplica el color de la chapa
+const luces = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, sdfSmooth: 0.1, softEdge: 1.6 });
+const lucesLado = [-1, 1].map((lado) => {
+  const l = new SplatEditSdf({ type: SplatEditSdfType.SPHERE, color: new THREE.Color(1, 1, 1), opacity: 1, radius: 1.3 });
+  l.userData = { lado }; luces.add(l); return l;
+});
+luces.visible = false;
+let lucesPuestas = false;
+// faros encendidos de noche: dos destellos y su luz sobre el asfalto
+const farosCoche = new THREE.Group(); farosCoche.visible = false; escena.add(farosCoche);
+const destellos = [-1, 1].map((lado) => {
+  const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: texturaMancha("rgba(255,250,235,1)", "rgba(255,240,200,0)", 0.18, "0.22)"), transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  d.position.set(1.84, 0.62, lado * 0.58); d.scale.set(0.6, 0.6, 1); d.renderOrder = 5; farosCoche.add(d); return d;
+});
+const hazSuelo = new THREE.Mesh(new THREE.PlaneGeometry(13, 5.5), new THREE.MeshBasicMaterial({ map: texturaMancha("rgba(255,244,214,1)", "rgba(255,240,200,0)"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5, fog: false }));
+hazSuelo.rotation.x = -Math.PI / 2; hazSuelo.position.set(7.6, 0.014, 0); hazSuelo.renderOrder = -4; farosCoche.add(hazSuelo);
+
+let escenario = "estudio";
+let coche = "solo";                      // qué versión del coche se ve: "solo" (ligera) o "detalle" (densa)
+let recorrido = 0;                       // lo que ha "avanzado" el coche por la carretera
+const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Velocidad de la carretera, a elegir con el mando (0 = parado). El coche real mide 4,52 m y el modelo 4,07 unidades.
+const METROS_POR_UNIDAD = 1.11;
+let kmh = quieto ? 0 : 90;
+const cajaVelocidad = document.getElementById("velocidad");
+const mandoVelocidad = document.getElementById("mandoVelocidad");
+const textoVelocidad = document.getElementById("textoVelocidad");
+function ponVelocidad(v) {
+  kmh = Math.max(0, Math.min(200, Math.round(v)));
+  mandoVelocidad.value = String(kmh);
+  textoVelocidad.textContent = kmh ? kmh + " km/h" : "parado";
+  pide();
+}
+mandoVelocidad.addEventListener("input", () => ponVelocidad(Number(mandoVelocidad.value)));
+ponVelocidad(kmh);
+function ponEscenario() {
+  const e = ESCENARIOS[escenario], via3d = !!e.arriba;
+  suelo.visible = escenario === "estudio";
+  cajaVelocidad.hidden = !via3d;
+  cielo.visible = via.visible = campo.visible = sombra.visible = via3d;
+  farolas.visible = farosCoche.visible = !!e.farolas;
+  luces.visible = !!e.farolas;
+  if (e.farolas && !lucesPuestas) { escena.add(luces); lucesPuestas = true; }
+  if (!e.farolas && lucesPuestas) { escena.remove(luces); lucesPuestas = false; }
+  const tinte = e.tinte || [1, 1, 1];
+  for (const k of ["solo", "detalle"]) for (const m of grupos[k].children) if (m.recolor) m.recolor.setRGB(tinte[0], tinte[1], tinte[2]);
+  if (via3d) {
+    const u = cielo.material.uniforms;
+    u.cArriba.value.set(e.arriba); u.cHorizonte.value.set(e.horizonte); u.cSuelo.value.set(e.campo).multiply(new THREE.Color(...e.luzSuelo));
+    u.cSol.value.set(e.cSol); u.sol.value.set(...e.sol); u.brilloSol.value = e.brilloSol; u.estrellas.value = e.estrellas;
+    via.material.color.setRGB(...e.luzSuelo);
+    campo.material.color.set(0x77805f).multiply(new THREE.Color(...e.luzSuelo));
+    escena.fog = new THREE.Fog(new THREE.Color(e.niebla || e.horizonte), 22, 125);
+  } else {
+    escena.fog = null;
+  }
+  ponFoto(e);
+}
+function mueveEscenario(dt) {
+  // devuelve si el escenario está en movimiento (entonces hay que pintar todos los fotogramas)
+  const e = ESCENARIOS[escenario];
+  if (!e.arriba) return false;
+  const vivo = kmh > 0;
+  if (vivo) recorrido += kmh / 3.6 / METROS_POR_UNIDAD * dt;
+  texVia.offset.x = (recorrido / PERIODO) % 1;        // la carretera corre hacia atrás: el frontal del coche mira a +X
+  if (!e.farolas) return vivo;
+  const total = N_FAROLAS * TRAMO, cerca = { "-1": 1e9, "1": 1e9 };
+  for (const f of postes) {
+    const x = ((f.userData.base - recorrido) % total + total) % total - total / 2;
+    f.position.x = x;
+    if (Math.abs(x) < Math.abs(cerca[f.userData.lado])) cerca[f.userData.lado] = x;
+  }
+  for (const l of lucesLado) {
+    const x = cerca[l.userData.lado], fuerza = Math.max(0, 1 - Math.abs(x) / 12);
+    l.position.set(THREE.MathUtils.clamp(x, -3.2, 3.2), 1.5, l.userData.lado * 1.0);
+    const k = 1 + 6.5 * fuerza * fuerza;                 // cuánto aclara la chapa esa farola
+    l.color.setRGB(k, 1 + (k - 1) * 0.8, 1 + (k - 1) * 0.52);
+  }
+  // los destellos de los faros solo se ven desde delante
+  for (const d of destellos) d.visible = camara.position.x - d.position.x > 0.3;
+  return vivo;
+}
+function etiqueta() {
+  return ESCENARIOS[escenario].nombre + (coche === "detalle" && escenario !== "calle" ? " · más detalle" : "");
+}
+
+const mandos = new OrbitControls(camara, lienzo);
+mandos.enablePan = true;              // dos dedos (o botón derecho) desplazan el punto que se mira
+mandos.screenSpacePanning = true;
+mandos.zoomToCursor = true;           // el zoom va hacia donde están los dedos o el ratón, no hacia el centro
+mandos.enableDamping = true;
+mandos.dampingFactor = 0.08;
+mandos.rotateSpeed = 0.7;
+mandos.minPolarAngle = 0.25;             // no pasa por la vertical
+mandos.maxPolarAngle = 1.5;              // no baja de la altura del suelo: debajo no hay nada reconstruido
+mandos.autoRotateSpeed = 1.2;
+mandos.target.set(0, MODELO.alto * 0.45, 0);
+
+let modo = "solo";
+let fotos = null;                        // las fotos reales (fotos.js); null hasta que carga su lista
+let anim = null;                         // movimiento suave en curso hacia un punto tocado
+// El punto que se mira no puede salir de la caja del coche: así nunca se pierde de vista.
+const CAJA = new THREE.Box3(
+  new THREE.Vector3(-MODELO.largo / 2, 0.08, -MODELO.ancho / 2),
+  new THREE.Vector3(MODELO.largo / 2, MODELO.alto, MODELO.ancho / 2));
+let zona = null;                         // zona de detalle en la que se está, o null si se ve el coche entero
+let cajaActiva = CAJA;                   // de dónde no puede salir el punto que se mira
+const vertical = () => window.innerWidth < window.innerHeight;
+// distancia a la que cabe el coche entero de lado; en la calle no se puede pasar de donde estuvo el fotógrafo
+function distanciaBase() {
+  if (modo === "calle") return MODELO.distanciaFotos * 0.95;
+  const mitadHorizontal = Math.atan(Math.tan(THREE.MathUtils.degToRad(camara.fov / 2)) * camara.aspect);
+  return Math.max(MODELO.distanciaFotos * 0.9, (MODELO.largo * 0.56) / Math.tan(mitadHorizontal));
+}
+function limites() {
+  if (zona) return;                      // dentro de una zona mandan sus propios límites
+  mandos.minDistance = MODELO.largo * 0.09;
+  mandos.maxDistance = modo === "calle" ? MODELO.distanciaFotos * 1.5 : distanciaBase() * 1.6;
+}
+const VISTAS = { frontal: [35, 12, 1], lateral: [90, 6, 1], trasera: [215, 14, 1], arriba: [60, 55, 1.15] };
+let ultima = "frontal";
+function mira(nombre) {
+  pide();
+  if (fotos) fotos.sal();
+  ultima = nombre;
+  anim = null;
+  saleDeZona();
+  mandos.target.set(0, MODELO.alto * 0.45, 0);   // las vistas vuelven a mirar al centro del coche
+  const [az, el, factor] = VISTAS[nombre];
+  const a = THREE.MathUtils.degToRad(az + MODELO.frente), e = THREE.MathUtils.degToRad(el), d = distanciaBase() * factor;
+  camara.position.set(d * Math.cos(e) * Math.sin(a), mandos.target.y + d * Math.sin(e), d * Math.cos(e) * Math.cos(a));
+  mandos.update();
+}
+function ajusta() {
+  pide();
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camara.aspect = w / h;
+  camara.fov = vertical() ? (modo === "calle" ? 80 : 60) : 45;
+  camara.updateProjectionMatrix();
+  limites();
+}
+// Solo se recoloca la cámara al girar el móvil; si no, la barra del navegador al esconderse desharía el zoom.
+let eraVertical = vertical();
+window.addEventListener("resize", () => {
+  ajusta();
+  if (vertical() !== eraVertical) { eraVertical = vertical(); mira(ultima); }
+});
+ajusta();
+mira("frontal");
+// Dos toques seguidos (o doble clic) sobre una zona: la cámara pasa a girar alrededor de ese punto y se acerca.
+const rayo = new THREE.Raycaster();
+function puntoTocado(x, y) {
+  const r = lienzo.getBoundingClientRect();
+  camara.updateMatrixWorld();
+  rayo.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camara);
+  const cerca = CAJA.clone().expandByScalar(0.25);
+  try {
+    // primero se busca el punto real del modelo bajo el dedo
+    for (const g of rayo.intersectObjects(grupos[modo].children, false)) {
+      if (cerca.containsPoint(g.point)) return g.point.clone();
+    }
+  } catch (err) { /* si el modelo no admite la búsqueda, se usa la caja */ }
+  return rayo.ray.intersectBox(CAJA, new THREE.Vector3());
+}
+const sinMovimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function enfoca(p) {
+  const destino = p.clone().clamp(CAJA.min, CAJA.max);
+  const dir = camara.position.clone().sub(mandos.target).normalize();
+  const d = Math.min(camara.position.distanceTo(mandos.target), MODELO.largo * 0.36);
+  anim = { t0: performance.now(), dur: sinMovimiento ? 1 : 450,
+    a0: mandos.target.clone(), a1: destino, c0: camara.position.clone(), c1: destino.clone().add(dir.multiplyScalar(d)) };
+}
+function anima() {
+  if (!anim) return;
+  const k = Math.min(1, (performance.now() - anim.t0) / anim.dur), e = k * k * (3 - 2 * k);
+  mandos.target.lerpVectors(anim.a0, anim.a1, e);
+  camara.position.lerpVectors(anim.c0, anim.c1, e);
+  if (k >= 1) { const fin = anim.alTerminar; anim = null; if (fin) fin(); }
+}
+function terminaAnim() { if (anim) { anim.t0 = -1e9; anima(); } }
+function sujeta() {
+  const t = mandos.target;
+  if (anim || cajaActiva.containsPoint(t)) return;
+  const dentro = t.clone().clamp(cajaActiva.min, cajaActiva.max);
+  camara.position.add(dentro.clone().sub(t));
+  t.copy(dentro);
+}
+// Zonas de detalle: círculos sobre el coche. Al tocar uno, la cámara va a esa zona y solo se mueve dentro de un rango.
+// p = punto aproximado, n = hacia dónde mira esa parte del coche, d = distancia de la cámara. Al cargar, cada punto se pega a la superficie real.
+const ZONAS = [
+  { nombre: "rueda delantera", p: [1.33, 0.30, -0.80], n: [0, 0.05, -1], d: 1.2 },
+  { nombre: "rueda delantera", p: [1.33, 0.30, 0.80], n: [0, 0.05, 1], d: 1.2 },
+  { nombre: "rueda trasera", p: [-1.18, 0.30, -0.80], n: [0, 0.05, -1], d: 1.2 },
+  { nombre: "rueda trasera", p: [-1.18, 0.30, 0.80], n: [0, 0.05, 1], d: 1.2 },
+  { nombre: "faro", p: [1.78, 0.62, -0.58], n: [0.75, 0.2, -0.62], d: 1.1 },
+  { nombre: "faro", p: [1.78, 0.62, 0.58], n: [0.75, 0.2, 0.62], d: 1.1 },
+  { nombre: "retrovisor", p: [0.46, 0.93, -0.96], n: [0.3, 0.1, -0.95], d: 1.0 },
+  { nombre: "retrovisor", p: [0.46, 0.93, 0.96], n: [0.3, 0.1, 0.95], d: 1.0 },
+  { nombre: "frontal", p: [2.03, 0.60, 0], n: [1, 0.15, 0], d: 1.3 },
+  { nombre: "trasera", p: [-2.03, 0.86, 0], n: [-1, 0.2, 0], d: 1.3 }
+];
+const capaZonas = document.getElementById("zonas");
+for (const z of ZONAS) {
+  z.punto = new THREE.Vector3(...z.p);
+  z.normal = new THREE.Vector3(...z.n).normalize();
+  z.boton = document.createElement("button");
+  z.boton.type = "button";
+  z.boton.className = "zona";
+  z.boton.hidden = true;
+  z.boton.setAttribute("aria-label", "Acercar a " + z.nombre);
+  z.boton.addEventListener("click", () => entraEnZona(z));
+  capaZonas.append(z.boton);
+}
+let zonasListas = false;
+function ajustaZonas() {
+  for (const z of ZONAS) {
+    rayo.set(z.punto.clone().addScaledVector(z.normal, 1.5), z.normal.clone().negate());
+    try {
+      const g = rayo.intersectObjects(grupos.solo.children, false)[0];
+      if (g && g.point.distanceTo(z.punto) < 0.35) z.punto.copy(g.point);
+    } catch (err) { /* se queda el punto aproximado */ }
+  }
+  zonasListas = true;
+}
+function entraEnZona(z) {
+  if (fotos && fotos.entraZona(ZONAS.indexOf(z))) return;      // con las fotos reales puestas, el círculo lleva a la foto de la zona
+  mandos.autoRotate = false;
+  document.getElementById("giro").setAttribute("aria-pressed", "false");
+  for (const o of ZONAS) o.boton.hidden = true;
+  estado.textContent = z.nombre;
+  botonVolver.hidden = false;
+  anim = { t0: performance.now(), dur: sinMovimiento ? 1 : 700,
+    a0: mandos.target.clone(), a1: z.punto.clone(), c0: camara.position.clone(), c1: z.punto.clone().addScaledVector(z.normal, z.d),
+    alTerminar: () => {
+      // a partir de aquí la cámara solo se mueve dentro de un rango alrededor de la zona
+      zona = z;
+      const az = Math.atan2(z.normal.x, z.normal.z), pol = Math.acos(z.normal.y);
+      mandos.minAzimuthAngle = az - 0.8;
+      mandos.maxAzimuthAngle = az + 0.8;
+      mandos.minPolarAngle = Math.max(0.5, pol - 0.5);
+      mandos.maxPolarAngle = Math.min(1.5, pol + 0.3);
+      mandos.minDistance = 0.3;
+      mandos.maxDistance = z.d * 1.5;
+      cajaActiva = new THREE.Box3().setFromCenterAndSize(z.punto, new THREE.Vector3(0.6, 0.6, 0.6));
+    } };
+}
+function saleDeZona() {
+  if (!zona && botonVolver.hidden) return;
+  zona = null;
+  cajaActiva = CAJA;
+  mandos.minAzimuthAngle = -Infinity;
+  mandos.maxAzimuthAngle = Infinity;
+  mandos.minPolarAngle = 0.25;
+  mandos.maxPolarAngle = 1.5;
+  limites();
+  botonVolver.hidden = true;
+  estado.textContent = etiqueta();
+}
+botonVolver.addEventListener("click", () => mira(ultima));
+const enPantalla = new THREE.Vector3();
+function colocaZonas() {
+  if (!zonasListas) return;
+  const libre = !zona && !anim && botonVolver.hidden && !(fotos && fotos.ocupa());
+  for (const z of ZONAS) {
+    let ver = libre && enPantalla.copy(camara.position).sub(z.punto).normalize().dot(z.normal) > 0.25;
+    if (ver) {
+      enPantalla.copy(z.punto).project(camara);
+      ver = enPantalla.z < 1 && Math.abs(enPantalla.x) < 0.95 && Math.abs(enPantalla.y) < 0.95;
+      if (ver) z.boton.style.transform = "translate(" + ((enPantalla.x + 1) / 2 * window.innerWidth).toFixed(1) + "px," + ((1 - enPantalla.y) / 2 * window.innerHeight).toFixed(1) + "px)";
+    }
+    if (z.boton.hidden === ver) z.boton.hidden = !ver;
+  }
+}
+const dedos = new Set();
+let toque = null, toqueAnterior = null;
+lienzo.addEventListener("pointerdown", (ev) => {
+  terminaAnim();
+  dedos.add(ev.pointerId);
+  toque = dedos.size === 1 ? { x: ev.clientX, y: ev.clientY, t: performance.now() } : null;
+});
+lienzo.addEventListener("pointercancel", (ev) => { dedos.delete(ev.pointerId); toque = null; });
+lienzo.addEventListener("pointerup", (ev) => {
+  dedos.delete(ev.pointerId);
+  if (fotos && fotos.ocupa()) { toque = null; toqueAnterior = null; return; }      // con una foto real puesta no hay doble toque
+  if (!toque) return;
+  const ahora = performance.now();
+  const corto = ahora - toque.t < 300 && Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) < 10;
+  toque = null;
+  if (!corto) { toqueAnterior = null; return; }
+  if (toqueAnterior && ahora - toqueAnterior.t < 400 && Math.hypot(ev.clientX - toqueAnterior.x, ev.clientY - toqueAnterior.y) < 30) {
+    toqueAnterior = null;
+    const p = puntoTocado(ev.clientX, ev.clientY);
+    if (p) enfoca(p);
+  } else {
+    toqueAnterior = { x: ev.clientX, y: ev.clientY, t: ahora };
+  }
+});
+window.__visor = { puntoTocado, ZONAS, entraEnZona, pinta, mira, MODELO, camara, mandos, grupos, VISTAS, pon: (e, c) => { if (e) escenario = e; if (c) coche = c; aplica(); }, ESCENARIOS, lucesLado, cieloFoto, spark, renderer, MOVIL, estadoRitmo: () => ({ ritmo, escalon, px: renderer.getPixelRatio(), pendiente }), va: (r) => { recorrido = r; }, velocidad: (k) => ponVelocidad(k), puntoTocado, enfoca, rayo, ZONAS, entraEnZona };
+
+async function descarga(url, alRecibir) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("Un archivo del coche no se pudo descargar (" + r.status + ")");
+  if (!r.body) { const todo = new Uint8Array(await r.arrayBuffer()); alRecibir(todo.length); return todo; }
+  const lector = r.body.getReader(), trozos = [];
+  let recibido = 0;
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    trozos.push(value); recibido += value.length; alRecibir(value.length);
+  }
+  const todo = new Uint8Array(recibido);
+  let p = 0;
+  for (const t of trozos) { todo.set(t, p); p += t.length; }
+  return todo;
+}
+
+const cargado = {};
+function cargaModo(cual, avisa) {
+  if (cargado[cual]) return cargado[cual];
+  const ficha = MODELO[cual];
+  cargado[cual] = (async () => {
+    let recibido = 0;
+    const partes = [];
+    for (const archivo of ficha.archivos) {
+      const bytes = await descarga(archivo, (n) => { recibido += n; avisa(recibido / 1048576, ficha.megas); });
+      const parte = new SplatMesh(Object.assign({ fileBytes: bytes, fileName: archivo }, MOVIL && cual === "detalle" ? { lod: true } : {}));
+      grupos[cual].add(parte);
+      partes.push(parte.initialized);
+    }
+    await Promise.all(partes);
+  })();
+  cargado[cual].catch(() => { delete cargado[cual]; });
+  return cargado[cual];
+}
+const botonDetalle = document.getElementById("detalle");
+const botonesEscenario = [...document.querySelectorAll("#escenarios button")];
+if (!MODELO.conDetalle) botonDetalle.hidden = true;
+if (!MODELO.conCalle) botonesEscenario.find((b) => b.dataset.escenario === "calle").hidden = true;
+function aplica() {
+  // al pasar de la versión ligera a la densa, o entre escenarios, la cámara no se mueve; solo al entrar o salir de la calle real
+  const nuevo = escenario === "calle" ? "calle" : coche;
+  const cambiaEscena = (modo === "calle") !== (nuevo === "calle");
+  modo = nuevo;
+  ocupado = performance.now() + 1500;
+  for (const k in grupos) grupos[k].visible = k === modo;
+  ponEscenario();
+  ajusta();
+  if (cambiaEscena) mira(ultima);
+  if (botonVolver.hidden) estado.textContent = etiqueta();
+  botonDetalle.setAttribute("aria-pressed", String(coche === "detalle"));
+  botonDetalle.disabled = escenario === "calle";
+  for (const b of botonesEscenario) b.setAttribute("aria-pressed", String(b.dataset.escenario === escenario));
+}
+async function carga2(cual, b) {
+  b.disabled = true;
+  ocupado = Infinity;
+  try {
+    await cargaModo(cual, (mb, total) => { estado.textContent = "bajando, " + mb.toFixed(0) + " de " + total.toFixed(0) + " MB"; });
+    return true;
+  } catch (err) {
+    estado.textContent = "no se ha podido cargar";
+    return false;
+  } finally {
+    b.disabled = false;
+    ocupado = performance.now() + 1500;
+  }
+}
+document.getElementById("escenarios").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b || b.dataset.escenario === escenario) return;
+  if (b.dataset.escenario === "calle" && !(await carga2("calle", b))) return;
+  escenario = b.dataset.escenario;
+  aplica();
+});
+document.getElementById("vistas").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.id === "giro") {
+    mandos.autoRotate = !mandos.autoRotate;
+    b.setAttribute("aria-pressed", String(mandos.autoRotate));
+  } else if (b.id === "detalle") {
+    if (coche === "detalle") { coche = "solo"; aplica(); return; }
+    if (await carga2("detalle", b)) { coche = "detalle"; aplica(); }
+  } else if (VISTAS[b.dataset.vista]) {
+    mira(b.dataset.vista);
+  }
+});
+
+try {
+  await cargaModo("solo", (mb, total) => {
+    relleno.style.width = Math.min(100, 100 * mb / total).toFixed(0) + "%";
+    mensaje.textContent = "Descargando el coche, " + mb.toFixed(1) + " de " + total.toFixed(1) + " MB";
+  });
+  carga.hidden = true;
+  aplica();
+  ocupado = performance.now() + 2500;
+  requestAnimationFrame(() => requestAnimationFrame(ajustaZonas));
+  window.__listo = true;
+} catch (err) {
+  mensaje.textContent = "No se ha podido cargar el coche. " + (err && err.message ? err.message : "") + " Recarga la página para volver a intentarlo.";
+  document.getElementById("pista").hidden = true;
+}
+
+// Mide el ritmo real y, si va por debajo de 25 fotogramas por segundo dos veces seguidas, baja un escalón:
+// primero píxeles y, en móvil con la versión densa, después puntos.
+let tAnterior = 0, suma = 0, cuenta = 0, lentas = 0, ritmo = 0;
+const diag = parametros.has("fps") ? document.body.appendChild(Object.assign(document.createElement("div"), { id: "diag" })) : null;
+function mideRitmo(ahora) {
+  const antes = tAnterior; tAnterior = ahora;
+  const dt = ahora - antes;
+  if (!antes || dt > 400 || ahora < ocupado) return;
+  suma += dt; cuenta++;
+  if (suma < 1200) return;
+  const media = suma / cuenta; suma = 0; cuenta = 0; ritmo = 1000 / media;
+  if (media > 40) {
+    if (++lentas >= 2) {
+      lentas = 0;
+      if (escalon < ESCALONES.length - 1) { escalon++; renderer.setPixelRatio(ESCALONES[escalon]); }
+      else if (MOVIL && coche === "detalle" && spark.lodSplatCount > 250000) spark.lodSplatCount = Math.round(spark.lodSplatCount * 0.7);
+      ocupado = ahora + 600;
+    }
+  } else lentas = 0;
+  if (diag) diag.textContent = ritmo.toFixed(0) + " fps · px " + renderer.getPixelRatio().toFixed(2) + (MOVIL ? " · móvil" : " · PC") +
+    (MOVIL && coche === "detalle" ? " · " + Math.round(spark.lodSplatCount / 1000) + "k" : "");
+}
+mandos.addEventListener("change", () => pide());
+for (const tipo of ["pointerdown", "pointerup", "wheel", "keydown"]) window.addEventListener(tipo, () => pide(), { capture: true, passive: true });
+// ---------- Fotos reales ----------
+// Todo está en fotos.js (el mismo módulo del flycase); aquí solo se le da lo que necesita del visor.
+const ayuda = document.getElementById("ayuda"), AYUDA_NORMAL = ayuda.textContent;
+import("./fotos.js").then((m) => m.iniciaFotos({ THREE, escena, camara, mandos, lienzo, renderer, ZONAS, grupoZonas: grupos.solo, grupoZonasAb: grupos.solo, MOVIL, quieto: sinMovimiento, estado, etiqueta, pide, puntoTocado,
+  talla: 3, objeto: "del coche",
+  tinte: () => ESCENARIOS[escenario].tinte || [1, 1, 1],
+  tapa: () => (modo === "calle" ? null : "cerrada"),
+  caja: () => null,
+  libre: () => !anim && modo !== "calle",
+  caminando: () => false,
+  dentro: () => zona !== null || !botonVolver.hidden,
+  suelta: () => { anim = null; saleDeZona(); },
+  cabe: (p, minimo) => { mandos.minDistance = Math.min(mandos.minDistance, minimo); cajaActiva = CAJA.clone().expandByPoint(p); },
+  ayuda: (texto) => { ayuda.textContent = texto || AYUDA_NORMAL; }
+})).then((f) => { fotos = f; window.__visor.fotos = f; }).catch((err) => console.warn("Sin fotos reales:", err));
+
+const reloj = new THREE.Clock();
+renderer.setAnimationLoop((ahora) => {
+  const conFoto = fotos ? fotos.paso() : false;
+  const vivo = mueveEscenario(Math.min(reloj.getDelta(), 0.1)) || !!anim || mandos.autoRotate || conFoto;
+  if (!(fotos && fotos.manda())) {       // volando a una foto real no mandan los mandos de girar: recolocarían la cámara
+    anima();
+    sujeta();
+    if (mandos.update()) pide();
+  }
+  if (!vivo && pendiente <= 0) { tAnterior = 0; return; }      // nada cambia: no se pinta
+  pendiente--;
+  pinta();
+  colocaZonas();
+  if (fotos) fotos.coloca();
+  mideRitmo(ahora);
+});
+</script>
+</body>
+</html>
