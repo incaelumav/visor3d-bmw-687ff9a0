@@ -63,6 +63,17 @@ button:disabled { opacity: 0.6; }
 #escenarios { position: fixed; top: 50px; left: 0; right: 0; display: flex; gap: 6px; padding: 0 16px; overflow-x: auto; justify-content: safe center; scrollbar-width: none; pointer-events: none; }
 #escenarios::-webkit-scrollbar { display: none; }
 #escenarios button { pointer-events: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; white-space: nowrap; border-radius: 999px; flex: none; }
+/* Modo caminar: mando redondo para andar (pantallas táctiles) y botones para subir o bajar la vista */
+#mando { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: 200px; width: 124px; height: 124px; border-radius: 50%; border: 1px solid var(--linea); background: var(--panel); touch-action: none; }
+#pomo { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(233, 238, 242, 0.3); border: 1px solid var(--linea); pointer-events: none; }
+#altura { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: 200px; display: flex; flex-direction: column; gap: 8px; }
+#altura button { width: 48px; padding: 0; font-size: 18px; touch-action: none; user-select: none; -webkit-user-select: none; }
+body.caminando #vistas button[data-vista], body.caminando #giro { display: none; }
+@media (orientation: landscape) and (max-height: 520px) {
+  #mando { bottom: 16px; width: 112px; height: 112px; }
+  #altura { right: 170px; bottom: 16px; flex-direction: row; }
+  body.caminando #ayuda { display: none; }
+}
 [hidden] { display: none !important; }
 </style>
 <script type="importmap">
@@ -79,6 +90,11 @@ button:disabled { opacity: 0.6; }
 <canvas id="lienzo" aria-label="Vista 3D del flycase"></canvas>
 <div id="zonas"></div>
 <button type="button" id="volver" hidden>Moverme libre</button>
+<div id="mando" hidden aria-hidden="true"><div id="pomo"></div></div>
+<div id="altura" role="group" aria-label="Altura de la vista" hidden>
+  <button type="button" data-sube="1" aria-label="Subir la vista">▲</button>
+  <button type="button" data-sube="-1" aria-label="Bajar la vista">▼</button>
+</div>
 
 <div class="barra" id="arriba">
   <h1>Flycase ingame</h1>
@@ -105,6 +121,7 @@ button:disabled { opacity: 0.6; }
     <button type="button" data-vista="trasera">Trasera</button>
     <button type="button" data-vista="arriba">Desde arriba</button>
     <button type="button" id="giro" aria-pressed="false">Girar solo</button>
+    <button type="button" id="caminar" aria-pressed="false">Caminar</button>
     <button type="button" id="detalle" aria-pressed="false">Más detalle</button>
     <button type="button" id="tapa" aria-pressed="false" hidden>Abrir tapa</button>
     <button type="button" id="maxima" aria-pressed="false" hidden>Máxima calidad</button>
@@ -507,7 +524,8 @@ function mueveEscenario(dt) {
   return vivo;
 }
 function etiqueta() {
-  return ESCENARIOS[escenario].nombre + (coche === "detalle" && escenario !== "calle" ? " · más detalle" : "") + (tapa === "abierta" && escenario !== "calle" ? " · tapa abierta" : "");
+  return ESCENARIOS[escenario].nombre + (coche === "detalle" && escenario !== "calle" ? " · más detalle" : "") + (tapa === "abierta" && escenario !== "calle" ? " · tapa abierta" : "") +
+    (caminando ? " · a pie, vista a " + paso.altura.toFixed(2).replace(".", ",") + " m" : "");
 }
 
 const mandos = new OrbitControls(camara, lienzo);
@@ -523,6 +541,7 @@ mandos.autoRotateSpeed = 1.2;
 mandos.target.set(0, MODELO.alto * 0.45, 0);
 
 let modo = "solo";
+let caminando = false;                  // modo caminar: la cámara va a pie, como en un videojuego (más abajo, en "Caminar")
 let anim = null;                         // movimiento suave en curso hacia un punto tocado
 // El punto que se mira no puede salir de la caja del coche: así nunca se pierde de vista.
 const CAJA = new THREE.Box3(
@@ -568,7 +587,7 @@ function ajusta() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camara.aspect = w / h;
-  camara.fov = vertical() ? (modo === "calle" ? 80 : 60) : 45;
+  camara.fov = caminando ? (vertical() ? 72 : 60) : vertical() ? (modo === "calle" ? 80 : 60) : 45;   // a pie se abre más el campo de visión
   camara.updateProjectionMatrix();
   limites();
 }
@@ -576,7 +595,7 @@ function ajusta() {
 let eraVertical = vertical();
 window.addEventListener("resize", () => {
   ajusta();
-  if (vertical() !== eraVertical) { eraVertical = vertical(); mira(ultima); }
+  if (vertical() !== eraVertical) { eraVertical = vertical(); if (!caminando) mira(ultima); }
 });
 ajusta();
 mira("frontal");
@@ -787,7 +806,7 @@ botonVolver.addEventListener("click", sueltaCamara);
 const enPantalla = new THREE.Vector3();
 function colocaZonas() {
   if (!zonasListas) return;
-  const libre = !zona && !anim && botonVolver.hidden;
+  const libre = !zona && !anim && botonVolver.hidden && !caminando;
   for (const z of ZONAS) {
     // cada círculo sale solo con la tapa como estaba cuando se midió su zona
     const toca = z.tapa === "abierta" ? (tapa === "abierta" && modo !== "calle") : (tapa === "cerrada" || modo === "calle");
@@ -812,6 +831,7 @@ lienzo.addEventListener("pointercancel", (ev) => { dedos.delete(ev.pointerId); t
 lienzo.addEventListener("pointerup", (ev) => {
   dedos.delete(ev.pointerId);
   if (!toque) return;
+  if (caminando) { toque = null; toqueAnterior = null; return; }      // a pie no hay doble toque
   const ahora = performance.now();
   const corto = ahora - toque.t < 300 && Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) < 10;
   toque = null;
@@ -825,6 +845,169 @@ lienzo.addEventListener("pointerup", (ev) => {
   }
 });
 window.__visor = { pinta, usaFino, mira, MODELO, ZONAS, entraEnZona, grupoZonas, grupoZonasAb, TODAS_ZONAS, ponHuecos, camara, mandos, grupos, VISTAS, pon: (e, c) => { if (e) escenario = e; if (c) coche = c; aplica(); }, ESCENARIOS, lucesLado, cieloFoto, spark, renderer, MOVIL, estadoRitmo: () => ({ ritmo, escalon, px: renderer.getPixelRatio(), pendiente }), va: (r) => { recorrido = r; }, velocidad: (k) => ponVelocidad(k), puntoTocado, enfoca, rayo, sueltaCamara };
+
+// ---------- Caminar ----------
+// Otra forma de moverse, como en un videojuego: la cámara va a la altura de los ojos y se anda por el suelo alrededor del flycase.
+// Ordenador: W A S D o flechas para andar, arrastrar (o un clic, que captura el ratón) para mirar, Q y E bajan y suben la vista.
+// Móvil: mando redondo a la izquierda para andar, arrastrar para mirar y dos botones para subir o bajar la vista.
+// No se atraviesa el flycase, pero con la vista por encima de él uno se puede asomar. "Caminar" otra vez devuelve al visor de siempre.
+const botonCaminar = document.getElementById("caminar");
+const mandoAndar = document.getElementById("mando"), pomo = document.getElementById("pomo"), cajaAltura = document.getElementById("altura");
+const ayuda = document.getElementById("ayuda"), AYUDA_NORMAL = ayuda.textContent;
+const paso = { guinada: 0, cabeceo: 0, altura: 1.15, teclas: new Set(), palanca: new THREE.Vector2(), sube: 0, mirando: null };
+const ALTURA_MIN = 0.12, ALTURA_MAX = 2.1, RADIO_PASEO = 3.6, HOLGURA = 0.14;
+const TECLAS_PASO = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "ShiftLeft", "ShiftRight"]);
+// Con la tapa abierta hay dos bultos que no se atraviesan: el cajón de abajo y la tapa levantada detrás.
+const TAPA_ABIERTA = new THREE.Box3(new THREE.Vector3(-MODELO.largo / 2, 0, MODELO.ancho / 2 - 0.12), new THREE.Vector3(MODELO.largo / 2, MODELO.alto * 1.95, MODELO.ancho / 2 + MODELO.alto * 0.35));
+function obstaculos() { return tapa === "abierta" && modo !== "calle" ? [CAJA, TAPA_ABIERTA] : [CAJA]; }
+const sobre = (c, p, m = HOLGURA) => p.x > c.min.x - m && p.x < c.max.x + m && p.z > c.min.z - m && p.z < c.max.z + m;
+function noAtraviesa(p) {
+  for (const c of obstaculos()) {
+    // Con la vista por debajo del borde no se entra en el bulto. Por encima uno se puede asomar un poco (hasta 20 cm hacia dentro),
+    // pero no cruzarlo andando: queda un núcleo en el centro que no se pisa.
+    const m = p.y > c.max.y + HOLGURA ? -Math.min(0.2, 0.225 * Math.min(c.max.x - c.min.x, c.max.z - c.min.z)) : HOLGURA;
+    if (!sobre(c, p, m)) continue;
+    const d = [p.x - (c.min.x - m), c.max.x + m - p.x, p.z - (c.min.z - m), c.max.z + m - p.z], k = d.indexOf(Math.min(...d));
+    if (k === 0) p.x = c.min.x - m; else if (k === 1) p.x = c.max.x + m; else if (k === 2) p.z = c.min.z - m; else p.z = c.max.z + m;
+  }
+  const r = Math.hypot(p.x, p.z);
+  if (r > RADIO_PASEO) { p.x *= RADIO_PASEO / r; p.z *= RADIO_PASEO / r; }   // no se sale del suelo dibujado
+}
+function alturaMinima(p) {             // asomado encima del flycase no se puede bajar la vista hasta meterse dentro
+  let m = ALTURA_MIN;
+  for (const c of obstaculos()) if (sobre(c, p)) m = Math.max(m, c.max.y + HOLGURA + 0.01);
+  return m;
+}
+function orientaCamara() { camara.rotation.set(paso.cabeceo, paso.guinada, 0, "YXZ"); }
+function giraVista(dg, dc) {
+  paso.guinada += dg;
+  paso.cabeceo = THREE.MathUtils.clamp(paso.cabeceo + dc, -1.45, 1.45);
+  orientaCamara(); pide();
+}
+function entraACaminar() {
+  if (caminando) return;
+  terminaAnim(); anim = null; minSuelto = Infinity; zonaSuelta = null;
+  saleDeZona();
+  mandos.autoRotate = false; document.getElementById("giro").setAttribute("aria-pressed", "false");
+  mandos.enabled = false;
+  caminando = true;
+  // se empieza de pie en la misma dirección desde la que se estaba mirando, a unos pasos del flycase y de cara a él
+  const dir = new THREE.Vector3(camara.position.x, 0, camara.position.z);
+  if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+  dir.normalize().multiplyScalar(Math.max(1.7, MODELO.largo * 1.5));
+  camara.position.set(dir.x, paso.altura, dir.z);
+  const v = new THREE.Vector3(0, MODELO.alto * (tapa === "abierta" ? 0.9 : 0.5), 0).sub(camara.position);
+  paso.guinada = Math.atan2(-v.x, -v.z); paso.cabeceo = Math.atan2(v.y, Math.hypot(v.x, v.z));
+  orientaCamara();
+  document.body.classList.add("caminando");
+  botonCaminar.setAttribute("aria-pressed", "true");
+  mandoAndar.hidden = !MOVIL; cajaAltura.hidden = false;
+  ayuda.textContent = MOVIL ? "Mando de la izquierda para andar. Arrastra para mirar. Las flechas suben o bajan la vista."
+    : "W A S D o flechas para andar · arrastra para mirar, o haz clic en la imagen para mirar con el ratón (Esc lo suelta) · Q y E bajan y suben la vista · Mayús corre";
+  ajusta();
+  estado.textContent = etiqueta();
+}
+function saleDeCaminar() {
+  if (!caminando) return;
+  caminando = false;
+  paso.teclas.clear(); paso.palanca.set(0, 0); paso.sube = 0; paso.mirando = null; pomo.style.transform = "";
+  if (document.pointerLockElement === lienzo) document.exitPointerLock();
+  mandos.enabled = true;
+  document.body.classList.remove("caminando");
+  botonCaminar.setAttribute("aria-pressed", "false");
+  mandoAndar.hidden = true; cajaAltura.hidden = true;
+  ayuda.textContent = AYUDA_NORMAL;
+  ajusta();
+  mira(ultima);
+  estado.textContent = etiqueta();
+}
+// Un paso de la marcha: devuelve si se ha movido (entonces hay que pintar).
+function camina(dt) {
+  if (!caminando) return false;
+  const t = paso.teclas, pulsa = (a, b) => (t.has(a) || t.has(b) ? 1 : 0);
+  let avanza = pulsa("KeyW", "ArrowUp") - pulsa("KeyS", "ArrowDown") - paso.palanca.y;
+  let lado = pulsa("KeyD", "KeyD") - pulsa("KeyA", "KeyA") + paso.palanca.x;
+  const gira = pulsa("ArrowLeft", "ArrowLeft") - pulsa("ArrowRight", "ArrowRight");
+  const sube = pulsa("KeyE", "PageUp") - pulsa("KeyQ", "PageDown") + paso.sube;
+  if (!avanza && !lado && !gira && !sube) return false;
+  const n = Math.hypot(avanza, lado);
+  if (n > 1) { avanza /= n; lado /= n; }
+  const metros = (pulsa("ShiftLeft", "ShiftRight") ? 2.8 : 1.3) * dt, p = camara.position;
+  paso.guinada += gira * 1.6 * dt;
+  const s = Math.sin(paso.guinada), c = Math.cos(paso.guinada);
+  p.x += (-s * avanza + c * lado) * metros;
+  p.z += (-c * avanza - s * lado) * metros;
+  if (sube) {
+    paso.altura = THREE.MathUtils.clamp(paso.altura + sube * 0.7 * dt, alturaMinima(p), ALTURA_MAX);
+    estado.textContent = etiqueta();
+  }
+  p.y = paso.altura;
+  noAtraviesa(p);
+  orientaCamara(); pide();
+  return true;
+}
+window.addEventListener("keydown", (ev) => {
+  if (!caminando || !TECLAS_PASO.has(ev.code) || ev.target instanceof HTMLInputElement) return;
+  paso.teclas.add(ev.code); ev.preventDefault(); pide();
+});
+window.addEventListener("keyup", (ev) => { paso.teclas.delete(ev.code); });
+window.addEventListener("blur", () => { paso.teclas.clear(); paso.sube = 0; });
+// Mirar: arrastrando, la imagen sigue al dedo o al ratón (como en un panorama). En ordenador, un clic corto captura el ratón
+// y entonces se mira moviéndolo, como en un juego, hasta pulsar Esc.
+lienzo.addEventListener("pointerdown", (ev) => {
+  if (!caminando || paso.mirando || document.pointerLockElement === lienzo) return;
+  paso.mirando = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, t: performance.now() };
+  try { lienzo.setPointerCapture(ev.pointerId); } catch (err) { /* sin captura también funciona */ }
+});
+lienzo.addEventListener("pointermove", (ev) => {
+  const m = paso.mirando;
+  if (!caminando || !m || m.id !== ev.pointerId) return;
+  const k = THREE.MathUtils.degToRad(camara.fov) / window.innerHeight;
+  giraVista((ev.clientX - m.x) * k, (ev.clientY - m.y) * k);
+  m.x = ev.clientX; m.y = ev.clientY;
+});
+function sueltaMirada(ev) {
+  const m = paso.mirando;
+  if (!m || m.id !== ev.pointerId) return;
+  paso.mirando = null;
+  if (ev.type === "pointerup" && ev.pointerType === "mouse" && caminando && performance.now() - m.t < 300 && Math.hypot(ev.clientX - m.x0, ev.clientY - m.y0) < 6) {
+    try { const r = lienzo.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* si la página no deja, se sigue arrastrando */ }
+  }
+}
+lienzo.addEventListener("pointerup", sueltaMirada);
+lienzo.addEventListener("pointercancel", sueltaMirada);
+document.addEventListener("mousemove", (ev) => {
+  if (caminando && document.pointerLockElement === lienzo) giraVista(-ev.movementX * 0.0022, -ev.movementY * 0.0022);
+});
+lienzo.addEventListener("wheel", (ev) => {      // la rueda da un paso adelante o atrás
+  if (!caminando) return;
+  const d = THREE.MathUtils.clamp(-ev.deltaY * 0.002, -0.4, 0.4), p = camara.position;
+  p.x += -Math.sin(paso.guinada) * d; p.z += -Math.cos(paso.guinada) * d;
+  noAtraviesa(p); pide();
+}, { passive: true });
+// Mando redondo (táctil): cuanto más se aleja el pulgar del centro, más deprisa se anda.
+function muevePalanca(ev) {
+  const r = mandoAndar.getBoundingClientRect(), R = r.width / 2 - 26;
+  let x = ev.clientX - (r.left + r.width / 2), y = ev.clientY - (r.top + r.height / 2);
+  const n = Math.hypot(x, y);
+  if (n > R) { x *= R / n; y *= R / n; }
+  paso.palanca.set(x / R, y / R);
+  pomo.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)";
+  pide();
+}
+mandoAndar.addEventListener("pointerdown", (ev) => { try { mandoAndar.setPointerCapture(ev.pointerId); } catch (err) { /* da igual */ } muevePalanca(ev); ev.preventDefault(); });
+mandoAndar.addEventListener("pointermove", (ev) => { if (mandoAndar.hasPointerCapture(ev.pointerId)) muevePalanca(ev); });
+for (const tipo of ["pointerup", "pointercancel", "lostpointercapture"]) mandoAndar.addEventListener(tipo, () => { paso.palanca.set(0, 0); pomo.style.transform = ""; });
+cajaAltura.addEventListener("pointerdown", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  paso.sube = Number(b.dataset.sube);
+  try { b.setPointerCapture(ev.pointerId); } catch (err) { /* da igual */ }
+  ev.preventDefault(); pide();
+});
+for (const tipo of ["pointerup", "pointercancel", "lostpointercapture"]) cajaAltura.addEventListener(tipo, () => { paso.sube = 0; });
+cajaAltura.addEventListener("contextmenu", (ev) => ev.preventDefault());
+window.__visor.caminar = { entra: entraACaminar, sale: saleDeCaminar, paso, camina, noAtraviesa, esta: () => caminando };
 
 async function descarga(url, alRecibir) {
   const r = await fetch(url);
@@ -903,7 +1086,7 @@ function aplica() {
   grupoZonasAb.visible = modo === "soloAb" || modo === "detalleAb";
   ponEscenario();
   ajusta();
-  if (cambiaEscena) mira(ultima);
+  if (cambiaEscena && !caminando) mira(ultima);
   if (botonVolver.hidden) estado.textContent = etiqueta();
   botonDetalle.setAttribute("aria-pressed", String(coche === "detalle"));
   botonDetalle.disabled = escenario === "calle";
@@ -957,7 +1140,10 @@ document.getElementById("vistas").addEventListener("click", async (ev) => {
     tapa = nueva;
     aplica();
     if (MOVIL) suelta("detalle" + sufijoTapa(anterior));
-    mira(ultima);
+    if (caminando) { noAtraviesa(camara.position); pide(); } else mira(ultima);
+  } else if (b.id === "caminar") {
+    b.blur();
+    if (caminando) saleDeCaminar(); else entraACaminar();
   } else if (VISTAS[b.dataset.vista]) {
     mira(b.dataset.vista);
   }
@@ -970,6 +1156,7 @@ try {
   });
   carga.hidden = true;
   aplica();
+  if (parametros.has("caminar")) entraACaminar();      // ?caminar abre el visor ya a pie
   ocupado = performance.now() + 2500;
   requestAnimationFrame(() => requestAnimationFrame(ajustaZonas));
   window.__listo = true;
@@ -1004,10 +1191,14 @@ mandos.addEventListener("change", () => pide());
 for (const tipo of ["pointerdown", "pointerup", "wheel", "keydown"]) window.addEventListener(tipo, () => pide(), { capture: true, passive: true });
 const reloj = new THREE.Clock();
 renderer.setAnimationLoop((ahora) => {
-  const vivo = mueveEscenario(Math.min(reloj.getDelta(), 0.1)) || !!anim || mandos.autoRotate;
-  anima();
-  sujeta();
-  if (mandos.update()) pide();
+  const dt = Math.min(reloj.getDelta(), 0.1);
+  const andando = camina(dt);
+  const vivo = mueveEscenario(dt) || !!anim || mandos.autoRotate || andando;
+  if (!caminando) {                      // a pie no mandan los mandos de girar: recolocarían la cámara mirando al flycase
+    anima();
+    sujeta();
+    if (mandos.update()) pide();
+  }
   if (!vivo && pendiente <= 0) { tAnterior = 0; return; }      // nada cambia: no se pinta
   pendiente--;
   pinta();
