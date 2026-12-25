@@ -630,6 +630,8 @@ export async function iniciaReferencias(v) {
     return c;
   }
   // Aviso corto, abajo, que se va solo
+  let mapa = null;                                                    // la foto aérea de fondo, si hay
+  let cocheSel = false, cocheListo = false, clicCoche = null;         // el coche del visor elegido como una pieza más (se arrastra y se gira)
   let callado = false, pistaT = 0; const pistaEl = Object.assign(document.createElement("div"), { id: "refPista", hidden: true }); document.body.appendChild(pistaEl);
   function pista(texto) { pistaEl.textContent = texto; pistaEl.hidden = false; clearTimeout(pistaT); pistaT = setTimeout(() => { pistaEl.hidden = true; }, 5200); }
   function quita(c) { raiz.remove(c.grupo); c.etq.remove(); cosas.splice(cosas.indexOf(c), 1); sel = sel.filter((o) => o !== c); if (elegida === c) elegida = sel[0] || null; pide(); pintaPanel(); pintaPlano(); }
@@ -649,6 +651,7 @@ export async function iniciaReferencias(v) {
     elige(c, false);
   }
   function elige(c, mas) {
+    if (c && cocheSel) eligeCoche(false);
     if (!c) { sel = []; elegida = null; }
     else if (mas === true) { const i = sel.indexOf(c); if (i >= 0) { sel.splice(i, 1); elegida = sel[sel.length - 1] || null; } else { sel.push(c); elegida = c; } }
     else if (mas === false || !c.gid) { sel = [c]; elegida = c; }
@@ -884,7 +887,7 @@ export async function iniciaReferencias(v) {
     if (minis.has(d.id)) return minis.get(d.id); let url = "";
     try {
       if (!pintorMini) { pintorMini = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); pintorMini.setPixelRatio(1); pintorMini.setSize(96, 96, false); }
-      if (d.forma === "modelo" && !glbListos.has(d.opt.archivo)) { HACE.modelo(Object.assign({}, d.opt)); return ""; }      // todavía no ha llegado: se pide y, cuando llegue, se repinta el menú con su miniatura
+      if (d.forma === "modelo") { url = new URL("../flycase/coches/mini/" + d.opt.archivo.replace(/\.glb$/, ".png"), import.meta.url).href; minis.set(d.id, url); return url; }      // los modelos 3D traen su miniatura ya pintada: el menú no tiene que bajarse el modelo
       const esc = new THREE.Scene(), g = HACE[d.forma](Object.assign({}, d.opt)); esc.add(g); if (d.forma === "modelo") luces(esc); g.updateMatrixWorld(true);
       const cj = new THREE.Box3().setFromObject(g), ctr = cj.getCenter(new THREE.Vector3()), tam = cj.getSize(new THREE.Vector3()), r = Math.max(tam.x, tam.y, tam.z, 0.05) * 0.6;
       const cam = new THREE.OrthographicCamera(-r, r, r, -r, 0.01, 200), dir = d.suelo ? V3(0.35, 1, 0.5) : V3(0.9, 0.5, 1); cam.position.copy(ctr).add(dir.normalize().multiplyScalar(r * 4 + 3)); cam.lookAt(ctr);
@@ -974,6 +977,7 @@ export async function iniciaReferencias(v) {
         fila("Del suelo", ...deslizador(0, 600, 5, Math.round(c.y * 100), (x) => { c.y = x / 100; situa(c); }, (x) => x + " cm")),
         fila("Girar", ...deslizador(0, 360, 1, grados360(c.giro), (x) => { giraUna(c, x * Math.PI / 180 - c.giro); pintaPlano(); }, (x) => x + "°")), fila("", bt("Quitar", () => quita(c))));
     }
+    panelEd.append(cajaMapa());
     if (puedeManiobrar) { pintaBotonesMan(); panelEd.append(el("h3", { textContent: "Sitios ya montados" }), cajaMontados); }
     if (cosas.some((o) => CONSTRUIDO.includes(o.def.id) && !o.fija)) panelEd.append(fila("", bt("Quitar lo construido", () => { for (const o of cosas.filter((o) => CONSTRUIDO.includes(o.def.id) && !o.fija)) quita(o); })));
     for (const b of panelEd.querySelectorAll("button")) if (/^Quitar/.test(b.textContent)) b.classList.add("quita");
@@ -1030,7 +1034,7 @@ export async function iniciaReferencias(v) {
       { const pv = el("div", { className: "grupo" }, el("span", { textContent: "Giran" })); for (const [k, tx] of [["grupo", "Juntas"], ["cada", "Cada una"], ["visor", ESCOCHE ? "Sobre el coche" : "Sobre el objeto"]]) pv.append(bt(tx, () => { pivoteSel = k; firmaSel = null; pintaPanel(); pide(); }, pivoteSel === k)); panel.append(pv);
         if (pivoteSel === "cada") { const p2 = el("div", { className: "grupo" }, el("span", { textContent: "Cada una sobre" })); for (const [k, tx] of PIVOTES) p2.append(bt(tx, () => { for (const o of sel) o.pivote = k; pintaPanel(); }, sel.every((o) => (o.pivote || "centro") === k))); panel.append(p2); } }
       const y0s = Math.min(...sel.map((o) => o.y)); let yAnt = y0s;
-      panel.append(el("div", { className: "grupo" }, el("span", { textContent: "Del suelo" }), ...deslizador(0, 250, 1, Math.round(y0s * 100), (x) => { const d = x / 100 - yAnt; yAnt = x / 100; for (const o of sel) { o.y = Math.max(0, o.y + d); situa(o); } }, (x) => x + " cm")));
+      panel.append(el("div", { className: "grupo" }, el("span", { textContent: "Del suelo" }), ...deslizador(0, 250, 1, Math.round(y0s * 100), (x) => { const d = x / 100 - yAnt; yAnt = x / 100; for (const o of sel) { if (o.fija) continue; o.y = Math.max(0, o.y + d); situa(o); } }, (x) => x + " cm")));
     }
     const c = sel.length > 1 ? null : elegida;
     if (c && c.fija) { panel.append(el("h3", { textContent: c.def.nombre + " · " + medidaDe(c) }), el("div", { className: "grupo" }, bt("Bloqueada · soltar", () => { c.fija = false; pintaPanel(); }, true))); }
@@ -1064,7 +1068,7 @@ export async function iniciaReferencias(v) {
         const o = c.opt, dif = (a, b, mas, menos) => { const d = Math.round((a - b) * 100); return d === 0 ? "igual de " + mas.split(" ")[1] : Math.abs(d) + " cm " + (d > 0 ? mas : menos); };
         panel.append(el("p", { className: "nota", textContent: "Batalla " + num(o.batalla) + " m" + (o.maletero ? " · maletero " + o.maletero + " litros" : "") + (o.neumatico ? " · " + o.neumatico : "") + (o.anchoEspejos ? " · con retrovisores " + num(o.anchoEspejos) + " m" : "") + "." }));
         if (ESCOCHE) panel.append(el("p", { className: "nota", textContent: "Frente al " + OBJ.nombre.split(" (")[0] + ": " + dif(o.largo, OBJ.largo, "más largo", "más corto") + ", " + dif(o.ancho, OBJ.ancho, "más ancho", "más estrecho") + " y " + dif(o.alto, OBJ.alto, "más alto", "más bajo") + "." }));
-      } else if (dl) dl.append(el("div", { className: "grupo" }, c.def.forma === "persona" ? bt("Sentar", () => { c.opt.sentada = !c.opt.sentada; construye(c); pintaPanel(); }, !!c.opt.sentada) : null, bt("Tumbar", () => { c.tumbada = !c.tumbada; construye(c); pintaPanel(); }, !!c.tumbada), bt("Ver a través", () => { c.rayosX = !c.rayosX; estilo(c); pintaPanel(); }, c.rayosX)));
+      } else if (dl) dl.append(el("div", { className: "grupo" }, c.def.forma === "persona" ? bt("Sentar", () => { c.opt.sentada = !c.opt.sentada; construye(c); pintaPanel(); }, !!c.opt.sentada) : null, c.def.vehiculo || c.def.esCoche ? null : bt("Tumbar", () => { c.tumbada = !c.tumbada; construye(c); pintaPanel(); }, !!c.tumbada), bt("Ver a través", () => { c.rayosX = !c.rayosX; estilo(c); pintaPanel(); }, c.rayosX)));
       const paso = OBJ.largo > 2.5 ? 0.1 : 0.05, dm = pleg("mover", "Mover y girar");
       dm.append(el("div", { className: "grupo" }, el("span", { textContent: "Mover" }), bt("←", () => flecha(-1, 0, paso)), bt("→", () => flecha(1, 0, paso)), bt("↑", () => flecha(0, 1, paso)), bt("↓", () => flecha(0, -1, paso)), botonVista()));
       { const [r, o] = deslizador(0, 360, 1, grados360(c.giro), (x) => giraUna(c, x * Math.PI / 180 - c.giro), (x) => x + "°"); vivoGiro = { r, o, lee: () => grados360(c.giro) };
@@ -1110,6 +1114,7 @@ export async function iniciaReferencias(v) {
     for (const c of cosas) { const r = radioDe(c); x0 = Math.min(x0, c.x - r - 0.3); x1 = Math.max(x1, c.x + r + 0.3); z0 = Math.min(z0, c.z - r - 0.3); z1 = Math.max(z1, c.z + r + 0.3); }
     if (!arrPlano) { planoEsc = Math.min(W / (x1 - x0), Hh / (z1 - z0)) * planoZoom; planoC = [(x0 + x1) / 2 + planoDes[0], (z0 + z1) / 2 + planoDes[1]]; }
     const px = (x) => W / 2 + (x - planoC[0]) * planoEsc, pz = (z) => Hh / 2 + (z - planoC[1]) * planoEsc, paso = (OBJ.largo > 2.5 ? 1 : 0.5) * (planoEsc < 9 ? 5 : 1);
+    if (mapa) { const d = mapaDatos, L = d.lado * planoEsc; g.save(); g.globalAlpha = d.op / 100; g.translate(px(d.x), pz(d.z)); g.rotate(-d.giro * Math.PI / 180); g.drawImage(mapa.img, -L / 2, -L / 2, L, L); g.restore(); }      // la foto aérea, debajo de todo
     g.strokeStyle = "rgba(214,222,228,0.12)"; g.lineWidth = 1; g.beginPath();
     for (let x = Math.ceil((planoC[0] - W / 2 / planoEsc) / paso) * paso; px(x) < W; x += paso) { g.moveTo(px(x), 0); g.lineTo(px(x), Hh); }
     for (let z = Math.ceil((planoC[1] - Hh / 2 / planoEsc) / paso) * paso; pz(z) < Hh; z += paso) { g.moveTo(0, pz(z)); g.lineTo(W, pz(z)); } g.stroke();
@@ -1119,6 +1124,7 @@ export async function iniciaReferencias(v) {
     else if (ESCOCHE) { g.fillStyle = "rgba(233,238,242,0.16)"; g.strokeStyle = "#e9eef2"; g.lineWidth = 2; cocheEnPlano(g, OBJ.largo * planoEsc, OBJ.ancho * planoEsc); }
     else { g.fillStyle = "rgba(233,238,242,0.16)"; g.strokeStyle = "#e9eef2"; g.lineWidth = 2; g.beginPath(); g.roundRect(-OBJ.largo / 2 * planoEsc, -OBJ.ancho / 2 * planoEsc, OBJ.largo * planoEsc, OBJ.ancho * planoEsc, Math.min(OBJ.ancho * 0.25, 0.25) * planoEsc); g.fill(); g.stroke(); }
     g.restore();
+    if (cocheSel && !drv) { const r = (Math.hypot(OBJ.largo, OBJ.ancho) / 2 + 0.12) * planoEsc; g.save(); g.translate(px(pose.x), pz(pose.z)); g.strokeStyle = "#ffb224"; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); g.beginPath(); g.arc(r * Math.cos(pose.g), -r * Math.sin(pose.g), 8, 0, 7); g.fillStyle = "#ffb224"; g.fill(); g.restore(); }
     for (const c of cosas) {
       if (c.oculta) continue; const b = c.caja, esSel = sel.includes(c);
       g.save(); g.translate(px(c.x), pz(c.z)); g.rotate(-c.giro); const cl = colorDe(c); g.fillStyle = cl ? cl + (esSel ? "88" : "44") : esSel ? "rgba(255,178,36,0.35)" : "rgba(127,159,196,0.35)"; g.strokeStyle = cl || (esSel ? "#ffb224" : "#9fb6d0"); g.lineWidth = esSel ? 4 : 2;
@@ -1191,13 +1197,15 @@ export async function iniciaReferencias(v) {
     const [x, z] = aPlano(e); let mejor = null, dm = Infinity;
     if (dibuja) { e.preventDefault(); try { lienzoPlano.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } const p = encaja(x, z); arrPlano = { x0: x, z0: z, ini: [], traza: p, fin: p }; return; }
     { const w = paredElegida(); if (w) { const ex = puntas(w), tol = 16 / planoEsc; for (let i = 0; i < 2; i++) if (Math.hypot(ex[i][0] - x, ex[i][1] - z) < tol) { e.preventDefault(); try { lienzoPlano.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } arrPlano = { x0: x, z0: z, ini: [], extremo: { o: w, fijo: ex[1 - i] } }; return; } } }
+    if (cocheSel && puedeCoche()) { const r = Math.hypot(OBJ.largo, OBJ.ancho) / 2 + 0.12; if (Math.hypot(pose.x + r * Math.cos(pose.g) - x, pose.z - r * Math.sin(pose.g) - z) < 16 / planoEsc) { e.preventDefault(); try { lienzoPlano.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } arrPlano = { x0: x, z0: z, ini: [], giraCoche: true }; return; } }
     for (const c of cosas) { if (c.oculta || c.fija) continue; const d = Math.hypot(c.x - x, c.z - z), cg = Math.cos(c.giro), sg = Math.sin(c.giro), lx = (x - c.x) * cg - (z - c.z) * sg, lz = (x - c.x) * sg + (z - c.z) * cg, tol = 5 / planoEsc, b = c.caja;      // dentro de su caja girada (no de un círculo), con un margen de 5 píxeles; lo muy pequeño, a 12 píxeles de su centro
       const dentro = (lx > b.min.x - tol && lx < b.max.x + tol && lz > b.min.z - tol && lz < b.max.z + tol) || d < 12 / planoEsc; if (dentro && d - (c === elegida ? 0.05 : 0) < dm && !(c.def.suelo && mejor)) { mejor = c; dm = d; } }
-    if (!mejor && puedeManiobrar && !drv && !(maniobra && maniobra.paso)) {      // sin figura debajo: si se toca el coche del visor, se mueve él
+    if ((!mejor || mejor.def.suelo) && puedeManiobrar && !drv && !repro && !(maniobra && maniobra.paso)) {      // sin figura debajo (una plaza o un suelo no cuentan): si se toca el coche del visor, se elige y se mueve él
       const cg = Math.cos(pose.g), sg = Math.sin(pose.g), lx = (x - pose.x) * cg - (z - pose.z) * sg, lz = (x - pose.x) * sg + (z - pose.z) * cg;
-      if (Math.abs(lx) < OBJ.largo / 2 && Math.abs(lz) < OBJ.ancho / 2) { e.preventDefault(); try { lienzoPlano.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } arrPlano = { x0: x, z0: z, ini: [], coche: [pose.x, pose.z] }; return; }
+      if (Math.abs(lx) < OBJ.largo / 2 && Math.abs(lz) < OBJ.ancho / 2) { e.preventDefault(); try { lienzoPlano.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } arrPlano = { x0: x, z0: z, ini: [], coche: [pose.x, pose.z] }; eligeCoche(true); return; }
     }
     if (!mejor) { corre(); return; }                                // en el fondo, sin nada debajo: se recorre el plano
+    if (cocheSel) eligeCoche(false);
     e.preventDefault(); try { lienzoPlano.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
     if (e.ctrlKey || e.shiftKey || e.metaKey) {                     // con Ctrl o Mayús: se suma a la selección, o se quita de ella
       const i = sel.indexOf(mejor); if (i >= 0) { sel.splice(i, 1); elegida = sel[sel.length - 1] || null; } else { sel.push(mejor); elegida = mejor; } firmaSel = null; arrPlano = { x0: x, z0: z, ini: [] }; pintaPlano(); pide(); return;
@@ -1209,6 +1217,7 @@ export async function iniciaReferencias(v) {
   lienzoPlano.addEventListener("pointermove", (e) => { if (!arrPlano) return;
     if (arrPlano.pan) { const p = arrPlano.pan, r = lienzoPlano.getBoundingClientRect(), k = lienzoPlano.width / r.width / planoEsc, dx = (e.clientX - p.x) * k, dz = (e.clientY - p.y) * k; planoC = [p.c[0] - dx, p.c[1] - dz]; planoDes = [p.d[0] - dx, p.d[1] - dz]; pintaPlano(); return; }
     const [x, z] = aPlano(e); if (arrPlano.traza) { arrPlano.fin = encaja(x, z, dibuja && !dibuja[2] ? arrPlano.traza : null); pintaTrazo(); return; } if (arrPlano.extremo) { const { o, fijo } = arrPlano.extremo, p = encaja(x, z, fijo, [o]), L = Math.hypot(p[0] - fijo[0], p[1] - fijo[1]); if (L >= 0.2) { o.opt.ancho = L; o.x = (p[0] + fijo[0]) / 2; o.z = (p[1] + fijo[1]) / 2; o.giro = Math.atan2(-(p[1] - fijo[1]), p[0] - fijo[0]); construye(o); situa(o); etiquetaDe(o); } return; }
+    if (arrPlano.giraCoche) { if (Math.hypot(x - pose.x, z - pose.z) > 0.05) colocaCoche(pose.x, pose.z, Math.round(Math.atan2(-(z - pose.z), x - pose.x) * 180 / Math.PI), true); return; }
     if (arrPlano.coche) { colocaCoche(arrPlano.coche[0] + x - arrPlano.x0, arrPlano.coche[1] + z - arrPlano.z0, pose.g * 180 / Math.PI); return; } for (const [o, x0, z0] of arrPlano.ini) { o.x = x0 + x - arrPlano.x0; o.z = z0 + z - arrPlano.z0; if (arrPlano.ini.length === 1) acopla(o); situa(o); } });
   lienzoPlano.addEventListener("wheel", (e) => { e.preventDefault(); planoZoom = Math.max(0.08, Math.min(4, planoZoom * (e.deltaY > 0 ? 1 / 1.2 : 1.2))); pintaPlano(); }, { passive: false });      // la rueda sobre el plano lo acerca y lo aleja
   function viajaA(x, z) {                                           // la vista se va a ese punto del suelo sin cambiar de ángulo ni de distancia
@@ -1252,6 +1261,7 @@ export async function iniciaReferencias(v) {
   const matAro = new THREE.MeshBasicMaterial({ color: "#ffb224", transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
   const aroM = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 96), matAro); aroM.rotation.x = -Math.PI / 2; aroM.renderOrder = 60; let aroFino = 0.03;
   const pomoM = new THREE.Group(); pomoM.rotation.x = -Math.PI / 2; aroSel.add(aroM, pomoM);
+  const cruzSel = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([V3(-1, 0, 0), V3(1, 0, 0), V3(0, 0, -1), V3(0, 0, 1)]), new THREE.LineBasicMaterial({ color: "#ffb224", transparent: true, opacity: 0.9, depthTest: false })); cruzSel.renderOrder = 61; cruzSel.visible = false; aroSel.add(cruzSel);
   { const fuera = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: "#ffb224", depthWrite: false, depthTest: false, transparent: true })); fuera.renderOrder = 61;
     const dentro = new THREE.Mesh(new THREE.CircleGeometry(0.58, 32), new THREE.MeshBasicMaterial({ color: "#14171a", depthWrite: false, depthTest: false, transparent: true })); dentro.position.z = 0.0005; dentro.renderOrder = 62; pomoM.add(fuera, dentro); }
   function grosores(a) {                                           // grosor de la línea del aro y radio del pomo, en metros, según lo lejos que esté la cámara
@@ -1259,6 +1269,7 @@ export async function iniciaReferencias(v) {
   }
   const radioAro = (c) => radioDe(c) + (OBJ.largo > 2.5 ? 0.12 : 0.06), radioPomo = (c) => Math.max(OBJ.largo > 2.5 ? 0.09 : 0.035, radioAro(c) * 0.13);
   function aroDe() {                                              // dónde va el aro: bajo la figura elegida o, si hay varias, alrededor de todas
+    if (cocheSel && !sel.length) { const a = { x: pose.x, z: pose.z, y: 0, r: Math.hypot(OBJ.largo, OBJ.ancho) / 2 + 0.12, g: pose.g }; [a.t, a.rp] = grosores(a); return a; }
     if (sel.length > 1) { const [x, z] = centroGiro(); let r = 0, y = Infinity; for (const o of sel) { r = Math.max(r, Math.hypot(o.x - x, o.z - z) + radioDe(o)); y = Math.min(y, o.y); }
       r += OBJ.largo > 2.5 ? 0.12 : 0.06; const a = { x, z, y, r, g: giroSel }; [a.t, a.rp] = grosores(a); return a; }
     const c = elegida, a = { x: c.x, z: c.z, y: c.y, r: radioAro(c), g: c.giro }; [a.t, a.rp] = grosores(a); return a;
@@ -1280,9 +1291,11 @@ export async function iniciaReferencias(v) {
   }
   function ponAro() {
     ponTiradores();
-    sincGiro(); const c = elegida; if (!c || (sel.length < 2 && (c.oculta || c.def.suelo)) || (maniobra && maniobra.paso && !c.deEscena && c.def.esCoche)) { aroSel.visible = false; return; }
-    const col = (sel.length > 1 ? (sel.every((o) => colorDe(o) === colorDe(sel[0])) ? colorDe(sel[0]) : null) : colorDe(c)) || "#ffb224"; if (matAro.userData.col !== col) { matAro.userData.col = col; matAro.color.set(col); pomoM.children[0].material.color.set(col); }
-    const a = aroDe(); aroSel.visible = true; aroSel.position.set(a.x, a.y + YS + 0.012, a.z); aroM.scale.setScalar(a.r); pomoM.scale.setScalar(a.rp); pomoM.position.set(a.r * Math.cos(a.g), 0.002, -a.r * Math.sin(a.g));
+    sincGiro(); if (drv || repro) { aroSel.visible = false; cruzSel.visible = false; return; }
+    const c = elegida, soloCoche = cocheSel && !sel.length; if (soloCoche ? !!(drv || repro || (maniobra && maniobra.paso)) : (!c || (sel.length < 2 && (c.oculta || c.def.suelo)) || (maniobra && maniobra.paso && !c.deEscena && c.def.esCoche))) { aroSel.visible = false; return; }
+    const col = soloCoche ? "#ffb224" : ((sel.length > 1 ? (sel.every((o) => colorDe(o) === colorDe(sel[0])) ? colorDe(sel[0]) : null) : colorDe(c))) || "#ffb224"; if (matAro.userData.col !== col) { matAro.userData.col = col; matAro.color.set(col); pomoM.children[0].material.color.set(col); }
+    const a = aroDe(); aroSel.visible = true; aroSel.position.set(a.x, a.y + YS + 0.012, a.z); aroM.scale.setScalar(a.r);
+    cruzSel.visible = soloCoche || (sel.length < 2 && !!c && !!(c.def.vehiculo || c.def.esCoche)); if (cruzSel.visible) { cruzSel.scale.setScalar(Math.max(0.12, a.rp * 1.6)); cruzSel.rotation.y = a.g; }      // en los vehículos, una cruz fina marca su centro pomoM.scale.setScalar(a.rp); pomoM.position.set(a.r * Math.cos(a.g), 0.002, -a.r * Math.sin(a.g));
     const fino = Math.min(0.5, a.t / a.r); if (Math.abs(fino - aroFino) > aroFino * 0.08) { aroFino = fino; aroM.geometry.dispose(); aroM.geometry = new THREE.RingGeometry(1 - fino, 1, 96); }
   }
   const puedeArrastrar = () => cosas.length && !document.pointerLockElement && (!v.libre || v.libre() || (v.caminando && v.caminando()));
@@ -1296,19 +1309,25 @@ export async function iniciaReferencias(v) {
   let recienArrastrado = 0;
   let vacioSel = null;
   lienzo.addEventListener("pointerdown", (e) => {
-    if (e.button > 0) return;                                       // el botón derecho no coge ni mueve nada
-    if (!puedeArrastrar()) return;
+    if (e.button > 0) { if (e.button === 2 && puedeArrastrar() && cosaEn(e)) e.stopImmediatePropagation(); return; }      // el botón derecho no coge ni mueve nada; encima de una figura tampoco desplaza la vista
+    if (!puedeArrastrar() && !puedeCoche()) return;
     apunta(e);
     { const k = tiradorEn(e); if (k >= 0) { e.stopImmediatePropagation(); e.preventDefault(); try { lienzo.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
         const c = elegida; arr = { c, tira: k, y: c.y + c.caja.max.y / 2, id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false; return; } }
-    if (elegida && aroSel.visible) {                               // ¿se coge el punto de girar?
+    if ((elegida || cocheSel) && aroSel.visible) {                               // ¿se coge el punto de girar?
       const a = aroDe(), p = enSuelo(a.y), px = a.x + a.r * Math.cos(a.g), pz = a.z - a.r * Math.sin(a.g);
       if (p && Math.hypot(p.x - px, p.z - pz) < a.rp * (e.pointerType === "touch" ? 3.2 : 2)) {
         e.stopImmediatePropagation(); e.preventDefault(); try { lienzo.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
-        arr = { c: elegida, gira: true, cx: a.x, cz: a.z, y: a.y, ang: a.g, id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false; return;
+        arr = { c: elegida, coche: cocheSel && !sel.length, gira: true, cx: a.x, cz: a.z, y: a.y, ang: a.g, id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false; return;
       }
     }
-    const c = cosaEn(e); if (!c) { if (sel.length) vacioSel = { x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
+    const c = cosas.length ? cosaEn(e) : null; if (!c) {
+      if (puedeCoche() && cocheEn()) {                              // el coche del visor: un clic lo elige; ya elegido, arrastrarlo lo mueve
+        if (cocheSel) { const p = enSuelo(0); if (p) { e.stopImmediatePropagation(); e.preventDefault(); try { lienzo.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+          arr = { coche: true, y: 0, px: p.x, pz: p.z, x0: pose.x, z0: pose.z, ini: [], id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false; } return; }
+        clicCoche = { x: e.clientX, y: e.clientY, id: e.pointerId }; if (sel.length) vacioSel = { x: e.clientX, y: e.clientY, id: e.pointerId }; return;
+      }
+      if (sel.length || cocheSel) vacioSel = { x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
     const p = enSuelo(c.y); if (!p) return;
     if (c.fija) { if (!sel.includes(c)) elige(c); return; }         // bloqueada: se elige, pero no se mueve (y la cámara sigue a lo suyo)
     e.stopImmediatePropagation(); e.preventDefault();
@@ -1329,7 +1348,8 @@ export async function iniciaReferencias(v) {
       const c = arr.c, cg = Math.cos(c.giro), sg = Math.sin(c.giro), lx = (p.x - c.x) * cg - (p.z - c.z) * sg, lz = (p.x - c.x) * sg + (p.z - c.z) * cg;
       c.opt[arr.tira === 0 ? "ancho" : "fondo"] = Math.max(0.02, Math.min(30, Math.round(2 * Math.abs(arr.tira === 0 ? lx : lz) * 100) / 100)); arr.movido = true; construye(c); situa(c); etiquetaDe(c); return;
     }
-    if (arr.gira) { if (Math.hypot(p.x - arr.cx, p.z - arr.cz) > 0.02) { const ang = Math.atan2(-(p.z - arr.cz), p.x - arr.cx); let d = ang - arr.ang; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; arr.ang = ang; arr.movido = true; giraSel(d); } return; }
+    if (arr.gira) { if (Math.hypot(p.x - arr.cx, p.z - arr.cz) > 0.02) { const ang = Math.atan2(-(p.z - arr.cz), p.x - arr.cx); let d = ang - arr.ang; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; arr.ang = ang; arr.movido = true; if (arr.coche) colocaCoche(pose.x, pose.z, (pose.g + d) * 180 / Math.PI, true); else giraSel(d); } return; }
+    if (arr.coche) { arr.movido = true; colocaCoche(arr.x0 + p.x - arr.px, arr.z0 + p.z - arr.pz, pose.g * 180 / Math.PI, true); return; }
     const lim = Math.max(OBJ.largo, 6) * 4, dx = p.x - arr.px, dz = p.z - arr.pz; arr.movido = true;
     for (const [o, x0, z0] of arr.ini) { o.enMaletero = false; o.x = Math.max(-lim, Math.min(lim, x0 + dx)); o.z = Math.max(-lim, Math.min(lim, z0 + dz)); if (arr.ini.length === 1) acopla(o); situa(o); }
   }, true);
@@ -1337,7 +1357,8 @@ export async function iniciaReferencias(v) {
   lienzo.addEventListener("click", (e) => { if (performance.now() - recienArrastrado < 350) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);      // tras arrastrar una figura, ese clic no es para la página
   // La rueda del ratón nunca gira las figuras: siempre acerca y aleja. Para girar: el punto del aro o el deslizador.
   window.addEventListener("pointerup", suelta, true); window.addEventListener("pointercancel", suelta, true);
-  window.addEventListener("pointerup", (e) => { const q = vacioSel; if (!q || e.pointerId !== q.id) return; vacioSel = null; if (Math.hypot(e.clientX - q.x, e.clientY - q.y) < 5 && sel.length) elige(null); }, true);      // un clic (sin arrastrar) fuera de las figuras suelta la selección
+  window.addEventListener("pointerup", (e) => { const q = vacioSel; if (!q || e.pointerId !== q.id) return; vacioSel = null; if (Math.hypot(e.clientX - q.x, e.clientY - q.y) < 5) { if (sel.length) elige(null); if (cocheSel && !clicCoche) eligeCoche(false); } }, true);
+  window.addEventListener("pointerup", (e) => { const q = clicCoche; if (!q || e.pointerId !== q.id) return; clicCoche = null; if (Math.hypot(e.clientX - q.x, e.clientY - q.y) < 5) eligeCoche(true); }, true);      // un clic (sin arrastrar) fuera de las figuras suelta la selección
   let pasada = null, ultPasada = 0;                                  // pasada: se está arrastrando por las casillas de "En escena" para marcarlas (o desmarcarlas) todas
   // Con el botón pulsado, pasar por las casillas, los ojos o los candados de "En escena" los va poniendo todos como el primero.
   function aplicaPasada(c) { const P = pasada; if (P.tipo === "sel") { if (sel.includes(c) !== P.pone) { const p = sel.indexOf(c); if (p >= 0) sel.splice(p, 1); else sel.push(c); } } else if (P.tipo === "ver") { if (!!c.oculta !== P.pone) { c.oculta = P.pone; situa(c); } } else if (!!c.fija !== P.pone) c.fija = P.pone; }
@@ -1510,15 +1531,21 @@ export async function iniciaReferencias(v) {
   function ponVolante(f) { volanteFijo = Math.max(-1, Math.min(1, f || 0)); if (!drv && !maniobra) mueveC(pose.x, pose.z, pose.g); pide(); }
   // ¿Toca el coche alguna figura? Se comparan los dos rectángulos vistos desde arriba (el del coche, con su largo y su ancho de carrocería).
   let rozando = [];
-  function roces() {
-    const ejes = (g) => [[Math.cos(g), -Math.sin(g)], [Math.sin(g), Math.cos(g)]], A = { c: [pose.x, pose.z], h: [OBJ.largo / 2, OBJ.ancho / 2], e: ejes(pose.g) }, lista = [];
+  const estorba = (c) => !(c.previa || c.oculta || c.def.suelo || c.def.contenedor || c.def.id === "suelo_pieza" || c.enMaletero || c.y > 0.3 || c.opt.figura === "cuna");      // lo que cuenta como obstáculo para el coche
+  const rectDe = (c) => { const b = c.caja, cg = Math.cos(c.giro), sg = Math.sin(c.giro), lx = (b.min.x + b.max.x) / 2, lz = (b.min.z + b.max.z) / 2; return { cx: c.x + lx * cg + lz * sg, cy: c.z - lx * sg + lz * cg, hx: (b.max.x - b.min.x) / 2, hy: (b.max.z - b.min.z) / 2, g: c.giro }; };
+  function tocan(x, z, g, enOrigen) {                                // las figuras que pisaría el coche si estuviera ahí (rectángulos vistos desde arriba)
+    const ejes = (q) => [[Math.cos(q), -Math.sin(q)], [Math.sin(q), Math.cos(q)]], A = { c: [x, z], h: [OBJ.largo / 2, OBJ.ancho / 2], e: ejes(g) }, lista = [];
+    if (!enOrigen && !x && !z && !g) return lista;
     for (const c of cosas) {
-      c.toca = false; if (c.previa || c.oculta || c.def.suelo || c.def.contenedor || c.def.id === "suelo_pieza" || c.enMaletero || c.y > 0.3 || c.opt.figura === "cuna" || (!pose.x && !pose.z && !pose.g)) continue;
-      const b = c.caja, e = ejes(c.giro), lx = (b.min.x + b.max.x) / 2, lz = (b.min.z + b.max.z) / 2, B = { c: [c.x + lx * e[0][0] + lz * e[1][0], c.z + lx * e[0][1] + lz * e[1][1]], h: [(b.max.x - b.min.x) / 2, (b.max.z - b.min.z) / 2], e };
-      const d = [B.c[0] - A.c[0], B.c[1] - A.c[1]]; let separa = false;
+      if (!estorba(c)) continue;
+      const r = rectDe(c), B = { c: [r.cx, r.cy], h: [r.hx, r.hy], e: ejes(r.g) }, d = [B.c[0] - A.c[0], B.c[1] - A.c[1]]; let separa = false;
       for (const n of [...A.e, ...B.e]) { const ra = A.h[0] * Math.abs(n[0] * A.e[0][0] + n[1] * A.e[0][1]) + A.h[1] * Math.abs(n[0] * A.e[1][0] + n[1] * A.e[1][1]), rb = B.h[0] * Math.abs(n[0] * B.e[0][0] + n[1] * B.e[0][1]) + B.h[1] * Math.abs(n[0] * B.e[1][0] + n[1] * B.e[1][1]); if (Math.abs(d[0] * n[0] + d[1] * n[1]) > ra + rb) { separa = true; break; } }
-      if (!separa) { c.toca = true; lista.push(c); }
+      if (!separa) lista.push(c);
     }
+    return lista;
+  }
+  function roces() {
+    const lista = tocan(pose.x, pose.z, pose.g); for (const c of cosas) c.toca = false; for (const c of lista) c.toca = true;
     rozando = lista; if (infoRoce) { infoRoce.textContent = lista.length ? "Toca: " + lista.map((c) => c.def.nombre).join(", ") : ""; }
   }
   let infoRoce = null;
@@ -1544,25 +1571,349 @@ export async function iniciaReferencias(v) {
     const dx = sx - ax, dy = sy - ay, L = Math.hypot(dx, dy); q.palo.hidden = L < 16; q.palo.style.width = L.toFixed(1) + "px"; q.palo.style.transform = "translate(" + ax.toFixed(1) + "px, " + ay.toFixed(1) + "px) rotate(" + Math.atan2(dy, dx).toFixed(4) + "rad)";
   }
   // Conducir a mano: el coche avanza o retrocede con el volante donde se ponga (hasta el tope real), y deja su rastro en el suelo.
-  let drv = null; const teclas = {};
+  let drv = null, repro = null, calculando = null; const teclas = {};
+  // ---------- El coche del visor como una pieza más: un clic lo elige; elegido, se arrastra, se gira con el pomo o con el teclado ----------
+  function enUso() { return cosas.length > 0 || !panelEd.hidden || !panelMan.hidden || !panel.hidden; }      // solo mientras se monta algo: en el visor "a secas" arrastrar sobre el coche sigue girando la vista
+  function puedeCoche() { return cocheListo && puedeManiobrar && !drv && !repro && !(maniobra && maniobra.paso) && !document.pointerLockElement && enUso() && (!v.libre || v.libre()); }
+  function cocheEn() {                                              // ¿apunta el rayo (ya puesto con apunta) a la caja del coche del visor?
+    const o = rayo.ray.origin, d = rayo.ray.direction, cg = Math.cos(pose.g), sg = Math.sin(pose.g);
+    const L = (x, y, z) => [(x / M - pose.x) * cg - (z / M - pose.z) * sg, y / M, (x / M - pose.x) * sg + (z / M - pose.z) * cg];
+    const a = L(o.x, o.y, o.z), b = L(o.x + d.x, o.y + d.y, o.z + d.z), dir = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const mn = [-OBJ.largo / 2, 0.04, -OBJ.ancho / 2], mx = [OBJ.largo / 2, OBJ.alto || 1.4, OBJ.ancho / 2]; let t0 = 0, t1 = Infinity;
+    for (let i = 0; i < 3; i++) { if (Math.abs(dir[i]) < 1e-9) { if (a[i] < mn[i] || a[i] > mx[i]) return false; continue; } let u = (mn[i] - a[i]) / dir[i], w = (mx[i] - a[i]) / dir[i]; if (u > w) [u, w] = [w, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, w); if (t0 > t1) return false; }
+    return true;
+  }
+  function eligeCoche(si) { si = !!si && puedeManiobrar; if (si === cocheSel) return; cocheSel = si; if (si && (sel.length || elegida)) { sel = []; elegida = null; firmaSel = null; pintaPanel(); } pintaBarraCoche(); pintaPlano(); pide(); }
+  function ejesVista() {                                             // hacia dónde quedan "derecha" y "lejos" según se mira, redondeado a los ejes de la cuadrícula
+    const m = camara.matrixWorld.elements, rx = m[0], rz = m[2], fx = -m[8], fz = -m[10], R = Math.abs(rx) >= Math.abs(rz) ? [Math.sign(rx) || 1, 0] : [0, Math.sign(rz) || 1], U = R[0] ? [0, Math.sign(fz) || -1] : [Math.sign(fx) || 1, 0]; return [R, U];
+  }
+  function empujaCoche(dr, du, paso) { const [R, U] = ejesVista(); colocaCoche(Math.round((pose.x + (dr * R[0] + du * U[0]) * paso) * 1000) / 1000, Math.round((pose.z + (dr * R[1] + du * U[1]) * paso) * 1000) / 1000, pose.g * 180 / Math.PI, true); }
+  function giraCoche(grados) { colocaCoche(pose.x, pose.z, Math.round((pose.g * 180 / Math.PI + grados) * 10) / 10, true); }
+  const barraC = el("div", { id: "refCoche", hidden: true }); document.body.appendChild(barraC);
+  function pintaBarraCoche() {
+    barraC.hidden = !cocheSel || !!drv || !!repro; barraC.textContent = ""; barraC._r = null; if (barraC.hidden) return;
+    const mini = (tx, hace, tit) => Object.assign(bt(tx, hace), { className: "mini", title: tit });
+    const gr = Math.round(pose.g * 180 / Math.PI), [r, o] = deslizador(-180, 180, 1, gr, (x) => colocaCoche(pose.x, pose.z, x, true), (x) => x + "°"); barraC._r = r; barraC._o = o;
+    barraC.append(el("b", { textContent: "Coche" }),
+      mini("←", (e) => empujaCoche(-1, 0, e.shiftKey ? 1 : 0.1), "Moverlo 10 cm a la izquierda de como lo miras (con Mayús, 1 m). También con las flechas del teclado"), mini("↑", (e) => empujaCoche(0, 1, e.shiftKey ? 1 : 0.1), "Alejarlo 10 cm"),
+      mini("↓", (e) => empujaCoche(0, -1, e.shiftKey ? 1 : 0.1), "Acercarlo 10 cm"), mini("→", (e) => empujaCoche(1, 0, e.shiftKey ? 1 : 0.1), "Moverlo 10 cm a la derecha"),
+      mini("↺", (e) => giraCoche(e.shiftKey ? 45 : 5), "Girarlo 5° a la izquierda (con Mayús, 45°). También con la tecla Q"), mini("↻", (e) => giraCoche(e.shiftKey ? -45 : -5), "Girarlo 5° a la derecha. También con la tecla E"), r, o,
+      Object.assign(bt("A su sitio", () => { quitaManiobra(); pintaBarraCoche(); }), { title: "Devuelve el coche a donde se escaneó" }), Object.assign(bt("Conducir", () => conduce(true)), { title: "Llevarlo con el teclado, visto desde detrás" }));
+  }
+  // Con algo elegido (el coche o figuras): las flechas lo mueven según se mira y Q / E lo giran
+  addEventListener("keydown", (e) => {
+    if (drv || repro || e.ctrlKey || e.metaKey || e.altKey) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; if (v.caminando && v.caminando()) return;
+    const f = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key], k = e.key.toLowerCase(), g = k === "q" ? 1 : k === "e" ? -1 : 0; if (!f && !g) return;
+    const hay = sel.length ? sel : (elegida ? [elegida] : []); if (!cocheSel && !hay.length) return; e.preventDefault();
+    const paso = (e.shiftKey ? 1 : 0.1) * (OBJ.largo > 2.5 ? 1 : 0.5);
+    if (cocheSel) { if (f) empujaCoche(f[0], f[1], paso); else giraCoche(g * (e.shiftKey ? 45 : 5)); }
+    else { if (f) flecha(f[0], f[1], paso); else giraSel(g * (e.shiftKey ? 45 : 5) * Math.PI / 180); pintaPanel(); }
+  });
+
+  // ---------- Rastros: el dibujo en el suelo de una maniobra ----------
+  const matRastro = (color, op, raya) => (raya ? new THREE.LineDashedMaterial({ color, dashSize: raya, gapSize: raya * 0.8, transparent: true, opacity: op, depthTest: false }) : new THREE.LineBasicMaterial({ color, transparent: true, opacity: op, depthTest: false }));
+  const rastros = new THREE.Group(); raiz.add(rastros);
+  function haceRastro(pts, color) {                               // por dónde va el centro (a trazos, marcha atrás), por dónde barren las cuatro esquinas y cómo queda el coche en cada cambio de marcha y al final
+    const g = new THREE.Group(), hl = OBJ.largo / 2, ha = OBJ.ancho / 2, y = 0.022;
+    const esquina = (p, sx, sz) => { const cg = Math.cos(p[2]), sg = Math.sin(p[2]); return V3(p[0] + sx * hl * cg + sz * ha * sg, y, p[1] - sx * hl * sg + sz * ha * cg); };
+    const lin = (ps, mat, orden) => { if (ps.length < 2) { mat.dispose(); return; } const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ps), mat); if (mat.isLineDashedMaterial) l.computeLineDistances(); l.renderOrder = orden; g.add(l); };
+    let tramo = [], marcha = 0; const cierra = () => lin(tramo, matRastro(color, 0.95, marcha < 0 ? 0.16 : 0), 66);
+    for (const p of pts) { const m = p[3] || marcha || 1; if (tramo.length && m !== marcha) { cierra(); tramo = [tramo[tramo.length - 1]]; } marcha = m; tramo.push(V3(p[0], y, p[1])); }
+    cierra();
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) lin(pts.map((p) => esquina(p, sx, sz)), matRastro(color, 0.3), 63);
+    const caja = (p, op) => lin([esquina(p, 1, 1), esquina(p, 1, -1), esquina(p, -1, -1), esquina(p, -1, 1), esquina(p, 1, 1)], matRastro(color, op), 64);
+    for (let i = 1; i < pts.length - 1; i++) if (pts[i][3] && pts[i + 1][3] && pts[i][3] !== pts[i + 1][3]) caja(pts[i], 0.6);
+    if (pts.length > 1) caja(pts[pts.length - 1], 0.9);
+    return g;
+  }
+  function quitaRastro(g) { rastros.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+
+  // ---------- Memorias: las maniobras guardadas (se quedan en este navegador) ----------
+  const CLAVE_MEM = "visor3d.maniobras:" + location.pathname.replace(/index\.html$/, ""), COL_MEM = ["#4fd08a", "#5aa9ff", "#ff6b5e", "#c58bff", "#ffd84d", "#59d8d0", "#ff9ecb"];
+  let memorias = [], cuentaMem = 0, vivo = null; const dibujos = new Map();
+  try { memorias = JSON.parse(localStorage.getItem(CLAVE_MEM) || "[]").filter((m) => m && Array.isArray(m.pts) && m.pts.length > 1); for (const m of memorias) m.ve = false; cuentaMem = memorias.reduce((a, m) => Math.max(a, m.n || 0), 0); } catch (err) { memorias = []; }
+  function guardaMems() { try { localStorage.setItem(CLAVE_MEM, JSON.stringify(memorias)); } catch (err) { /* sin sitio en el navegador */ } }
+  function pintaRastros() { for (const g of dibujos.values()) quitaRastro(g); dibujos.clear(); for (const m of memorias) if (m.ve) { const g = haceRastro(m.pts, m.color); rastros.add(g); dibujos.set(m.n, g); } pide(); }
+  const datosDe = (r) => (r.maniobras || 0) + (r.maniobras === 1 ? " maniobra" : " maniobras") + " · " + num(r.largo || 0, 1) + " m" + (r.toques ? " · " + r.toques + (r.toques === 1 ? " toque" : " toques") : "");
+  function anotaMem(pts, extra) {
+    const n = ++cuentaMem, m = Object.assign({ n, nombre: "Maniobra " + n, color: COL_MEM[(n - 1) % COL_MEM.length], ve: true, pts: pts.map((p) => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000, Math.round(p[2] * 1e4) / 1e4, p[3] || 0]) }, extra);
+    memorias.push(m); guardaMems(); pintaRastros(); pintaBotonesMan(); return m;
+  }
+
+  // ---------- Conducir: flechas o W A S D, visto desde detrás, dejando rastro; lo que hay en la escena no se atraviesa ----------
+  const CAMS = [["detras", "detrás"], ["arriba", "desde arriba"], ["libre", "libre"]]; let camCond = "detras", distCond = 7.5; const ptoCam = new THREE.Vector3();
+  const hud = el("div", { id: "refHud", hidden: true }), pads = el("div", { id: "refPads", hidden: true }), hudTx = el("span", { className: "dato" }); document.body.append(hud, pads);
+  const botonCam = Object.assign(bt("", () => { if (!drv) return; drv.cam = CAMS[(CAMS.findIndex((c) => c[0] === drv.cam) + 1) % CAMS.length][0]; ponCamCond(); pintaHud(true); }), { title: "Cambia desde dónde se ve: detrás del coche, desde arriba o libre" });
+  hud.append(el("b", { textContent: "Conduciendo" }), hudTx, botonCam, Object.assign(bt("Guardar", () => guardaManiobra()), { title: "Guarda esta maniobra con su rastro y empieza otra desde aquí" }),
+    Object.assign(bt("Empezar aquí", () => { if (drv) { nuevaGrabacion(); pista("La maniobra empieza a contar desde aquí"); } }), { title: "Borra el rastro de ahora: la maniobra empieza donde está el coche" }), Object.assign(bt("Salir", () => conduce(false)), { className: "quita", title: "Dejar de conducir (Esc). El coche se queda donde está" }));
+  { const pad = (tx, pone, tit) => { const b = el("button", { type: "button", textContent: tx, title: tit }); b.style.touchAction = "none"; const fin = () => { if (drv) pone(0); b.classList.remove("on"); };
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (drv) pone(1); b.classList.add("on"); try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } }); b.addEventListener("pointerup", fin); b.addEventListener("pointercancel", fin); b.addEventListener("contextmenu", (e) => e.preventDefault()); return b; };
+    pads.append(el("div", {}, pad("◀", (s) => { drv.pad.izq = s; }, "Volante a la izquierda"), pad("▶", (s) => { drv.pad.der = s; }, "Volante a la derecha")), el("div", {}, pad("▼", (s) => { drv.pad.atras = s; }, "Marcha atrás"), pad("▲", (s) => { drv.pad.gas = s; }, "Avanzar"))); }
+  const botonCond = Object.assign(document.createElement("button"), { type: "button", id: "refConducir", textContent: "Conducir", title: "Llevar el coche con el teclado (flechas o W A S D), visto desde detrás" }); botonCond.setAttribute("aria-pressed", "false"); botonCond.addEventListener("click", () => conduce(!drv));
+  if (puedeManiobrar) { const cam = document.getElementById("caminar"); if (cam && cam.parentNode === v.botones) cam.after(botonCond); else v.botones.append(botonCond); }
+  function ponCamCond() { if (!drv) return; mandos.enableRotate = drv.cam === "libre" ? drv.giraAntes : false; mandos.enablePan = false; }
+  function pintaHud(todo) { if (!drv) return; const r = resumen(drv.rec); hudTx.textContent = datosDe(r) + " · " + num(Math.abs(drv.vel) * 3.6, 0) + " km/h" + (drv.vel < -0.01 ? " atrás" : ""); if (todo) botonCam.textContent = "Cámara: " + CAMS.find((c) => c[0] === drv.cam)[1]; }
+  const resumen = (r) => ({ largo: r.largo, maniobras: r.largo > 0.05 ? r.cambios + 1 : 0, toques: r.toques, seg: Math.round(r.seg) });
+  function nuevaGrabacion() { if (vivo) { quitaRastro(vivo); vivo = null; } drv.rec = { pts: [[pose.x, pose.z, pose.g, 0]], largo: 0, cambios: 0, marcha: 0, toques: 0, seg: 0 }; pintaHud(); pide(); }
+  function guardaManiobra(callada) {
+    if (!drv || drv.rec.largo < 0.5) { if (!callada) pista("Todavía no has movido el coche"); return null; }
+    const m = anotaMem(drv.rec.pts, resumen(drv.rec)); if (!callada) pista("Guardada «" + m.nombre + "»: " + datosDe(m)); nuevaGrabacion(); return m;
+  }
   function conduce(si) {
-    quitaManiobra(); if (!si || !puedeManiobrar) return;
-    ladoMan = 1; man.scale.z = 1; drv = { rx: xtM, rz: 0, psi: 0, vol: 0, vel: 0, pts: [V3(xtM, 0.02, 0)], linea: null, t: performance.now() };
-    maniobra = { tipo: "conducir", paso: null, queda: true, dur: 0, t0: 0 }; alcanceMan = 12; if (v.amplia) v.amplia(alcanceMan); pintaBotonesMan(); poseEje(drv.rx, drv.rz, drv.psi);
+    if (repro) paraRepro(); if (drv) dejaDeConducir();
+    if (!si || !puedeManiobrar) { pintaBotonesMan(); return; }
+    if (v.caminando && v.caminando()) { const b = document.getElementById("caminar"); if (b) b.click(); }
+    if (maniobra && maniobra.tipo !== "colocado") quitaManiobra();
+    eligeCoche(false); if (sel.length || elegida) elige(null);
+    ladoMan = 1; man.scale.z = 1; maniobra = { tipo: "conducir", paso: null, queda: true, dur: 0, t0: 0 }; const psi = -pose.g;
+    drv = { rx: pose.x + xtM * Math.cos(psi), rz: pose.z + xtM * Math.sin(psi), psi, vol: 0, vel: 0, pad: { gas: 0, atras: 0, izq: 0, der: 0 }, t: performance.now(), cam: camCond, dist: distCond, giraAntes: mandos.enableRotate, panAntes: mandos.enablePan,
+      ignora: new Set(tocan(pose.x, pose.z, pose.g, true)), rec: null, toqueT: 0, pintaT: 0 };
+    nuevaGrabacion(); alcanceMan = Math.max(alcanceMan, Math.hypot(pose.x, pose.z) + 14); if (v.amplia) v.amplia(alcanceMan);
+    ponCamCond(); hud.hidden = false; pads.hidden = !(v.MOVIL || matchMedia("(pointer: coarse)").matches); botonCond.setAttribute("aria-pressed", "true"); v.botones.style.display = "none"; document.body.classList.add("refConduce");
+    pintaHud(true); pintaBotonesMan(); pintaBarraCoche();
+    pista(pads.hidden ? "Flechas o W A S D para conducir · Espacio frena · Mayús corre · Esc sale" : "Izquierda: volante · Derecha: avanzar y marcha atrás");
+    bucleConduce();
+  }
+  function dejaDeConducir() {
+    if (!drv) return; guardaManiobra(true); if (vivo) { quitaRastro(vivo); vivo = null; }
+    mandos.enableRotate = drv.giraAntes; mandos.enablePan = drv.panAntes; camCond = drv.cam; distCond = drv.dist; drv = null; for (const k in teclas) teclas[k] = false;
+    if (maniobra && maniobra.tipo === "conducir") maniobra.tipo = "colocado"; hud.hidden = true; pads.hidden = true; botonCond.setAttribute("aria-pressed", "false"); v.botones.style.display = ""; document.body.classList.remove("refConduce");
+    mueveC(pose.x, pose.z, pose.g); pintaBotonesMan(); pintaBarraCoche(); pide();
+  }
+  function tapaDetras(dist) {                                        // a cuántos metros por detrás del coche hay algo alto (pared, columna, furgoneta) que taparía la vista
+    const ux = -Math.cos(pose.g), uz = Math.sin(pose.g); let cerca = Infinity;
+    for (const c of cosas) {
+      if (!estorba(c) || !c.caja || c.caja.max.y - c.caja.min.y < 1.7) continue; const r = rectDe(c), cg = Math.cos(r.g), sg = Math.sin(r.g), dx = pose.x - r.cx, dz = pose.z - r.cy;
+      const o = [dx * cg - dz * sg, dx * sg + dz * cg], u = [ux * cg - uz * sg, ux * sg + uz * cg], h = [r.hx, r.hy]; let t0 = 0, t1 = dist, fuera = false;
+      for (let i = 0; i < 2; i++) { if (Math.abs(u[i]) < 1e-9) { if (Math.abs(o[i]) > h[i]) { fuera = true; break; } continue; } let a = (-h[i] - o[i]) / u[i], b = (h[i] - o[i]) / u[i]; if (a > b) { const s = a; a = b; b = s; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) { fuera = true; break; } }
+      if (!fuera && t0 > 0.05) cerca = Math.min(cerca, t0);
+    }
+    return cerca;
+  }
+  function bucleConduce() {
+    if (!drv) return; requestAnimationFrame(bucleConduce); const d = drv, ahora = performance.now(), dt = Math.min(0.05, (ahora - d.t) / 1000); d.t = ahora;
+    const a = document.activeElement, escribe = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== "range", T = (k) => (!escribe && teclas[k] ? 1 : 0);
+    const gas = Math.sign(d.pad.gas - d.pad.atras + (T("arrowup") || T("w")) - (T("arrowdown") || T("s"))), giro = Math.sign(d.pad.der - d.pad.izq + (T("arrowright") || T("d")) - (T("arrowleft") || T("a")));
+    if (giro) d.vol = Math.max(-1, Math.min(1, d.vol + giro * dt * 1.7)); else if (d.vol && Math.abs(d.vel) > 0.05) d.vol -= Math.sign(d.vol) * Math.min(Math.abs(d.vol), dt * 0.9);      // al soltar, el volante vuelve solo mientras el coche anda
+    const tope = gas > 0 ? (T("shift") ? 5 : 2.2) : gas < 0 ? -1.6 : 0;
+    if (T(" ")) d.vel -= Math.sign(d.vel) * Math.min(Math.abs(d.vel), dt * 9);
+    else if (d.vel < tope) d.vel = Math.min(tope, d.vel + dt * (d.vel < 0 ? (gas > 0 ? 6 : 3) : 2.4)); else if (d.vel > tope) d.vel = Math.max(tope, d.vel - dt * (d.vel > 0 ? (gas < 0 ? 6 : 3) : 2.4));
+    let movido = false;
+    if (Math.abs(d.vel) > 0.01) {
+      const ds = d.vel * dt, psi = d.psi + ds * d.vol / RrM, rx = d.rx + ds * Math.cos(psi), rz = d.rz + ds * Math.sin(psi), x = rx - xtM * Math.cos(psi), z = rz - xtM * Math.sin(psi), g = -psi;
+      const ahi = tocan(x, z, g, true), choca = ahi.filter((c) => !d.ignora.has(c));
+      if (choca.length) {                                           // no se atraviesa: el coche se para y cuenta como un toque
+        if (ahora - d.toqueT > 700) { d.rec.toques++; pista("Toca: " + choca.map((c) => c.def.nombre).join(", ")); } d.toqueT = ahora; d.vel = 0; for (const c of choca) c.toca = true; movido = true;
+      } else {
+        d.psi = psi; d.rx = rx; d.rz = rz; mueveC(x, z, g); movido = true; if (d.ignora.size) for (const c of [...d.ignora]) if (!ahi.includes(c)) d.ignora.delete(c);
+        const r = d.rec, m = Math.sign(ds), u = r.pts[r.pts.length - 1]; r.largo += Math.abs(ds); r.seg += dt; if (r.marcha && m !== r.marcha) r.cambios++; r.marcha = m;
+        if (Math.hypot(u[0] - x, u[1] - z) > 0.08 || m !== u[3]) { r.pts.push([x, z, g, m]); if (r.pts.length > 3000) r.pts.splice(1, 1); if (vivo) quitaRastro(vivo); vivo = haceRastro(r.pts, "#ffb224"); rastros.add(vivo); }
+        alcanceMan = Math.max(alcanceMan, Math.hypot(x, z) + 14); if (v.amplia) v.amplia(alcanceMan);
+      }
+    } else if (giro) { mueveC(pose.x, pose.z, pose.g); movido = true; }
+    // la cámara
+    const tx = pose.x * M, tz = pose.z * M; let quiero = null;
+    if (d.cam === "detras") {
+      const alto = d.dist * 0.4 + 0.7, libre = Math.max(0.6, Math.min(d.dist, tapaDetras(d.dist) - 0.5)), sube = libre < d.dist ? Math.sqrt(Math.max(alto * alto, d.dist * d.dist + alto * alto - libre * libre)) : alto;      // con una pared detrás, la cámara se queda de este lado y mira desde más arriba
+      quiero = ptoCam.set(tx - Math.cos(pose.g) * libre * M, sube * M, tz + Math.sin(pose.g) * libre * M); mandos.target.set(tx, 0.8 * M, tz); }
+    else if (d.cam === "arriba") { quiero = ptoCam.set(tx - 0.03, d.dist * 2.4 * M, tz); mandos.target.set(tx, 0, tz); }
+    else { const dx = tx - mandos.target.x, dz = tz - mandos.target.z; if (dx || dz) { mandos.target.x = tx; mandos.target.z = tz; camara.position.x += dx; camara.position.z += dz; movido = true; } }
+    if (quiero && camara.position.distanceToSquared(quiero) > 1e-5) { camara.position.lerp(quiero, 1 - Math.exp(-dt * 4.5)); movido = true; }
+    if (movido) { mandos.update(); pide(); }
+    if (ahora - d.pintaT > 250) { d.pintaT = ahora; pintaHud(); }
+  }
+  lienzo.addEventListener("wheel", (e) => { if (!drv || drv.cam === "libre") return; e.preventDefault(); e.stopImmediatePropagation(); drv.dist = Math.max(3, Math.min(45, drv.dist * (e.deltaY > 0 ? 1.12 : 1 / 1.12))); }, { capture: true, passive: false });      // conduciendo, la rueda acerca y aleja la cámara que sigue al coche
+  addEventListener("keydown", (e) => {
+    if (!drv) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== "range") return; const k = e.key.toLowerCase();
+    if (k === "escape") { conduce(false); return; }
+    if (/^(arrow(up|down|left|right)|[wasd]| |shift)$/.test(k)) { teclas[k] = true; if (k !== "shift") e.preventDefault(); }
+  }, true);
+  addEventListener("keyup", (e) => { teclas[e.key.toLowerCase()] = false; }, true); addEventListener("blur", () => { for (const k in teclas) teclas[k] = false; });
+
+  // ---------- Repetir una maniobra guardada: el coche la recorre ----------
+  function paraRepro() { repro = null; pintaBotonesMan(); pintaBarraCoche(); }
+  function reproduce(m) {
+    if (drv) dejaDeConducir(); if (repro) paraRepro(); if (!puedeManiobrar || !m || m.pts.length < 2) return;
+    if (maniobra && maniobra.tipo !== "colocado") quitaManiobra();
+    if (!maniobra) { ladoMan = 1; man.scale.z = 1; maniobra = { tipo: "colocado", paso: null, queda: true, dur: 0, t0: 0 }; }
+    eligeCoche(false); if (!m.ve) { m.ve = true; pintaRastros(); }
+    const n = m.pts.length, ac = [0]; for (let i = 1; i < n; i++) ac.push(ac[i - 1] + Math.hypot(m.pts[i][0] - m.pts[i - 1][0], m.pts[i][1] - m.pts[i - 1][1]));
+    const r = repro = { m, ac, s: 0, i: 1, t: performance.now(), espera: 0.5, hecho: {} }; mueveC(m.pts[0][0], m.pts[0][1], m.pts[0][2]);
+    alcanceMan = Math.max(alcanceMan, ...m.pts.map((p) => Math.hypot(p[0], p[1]) + 10)); if (v.amplia) v.amplia(alcanceMan); pintaBotonesMan(); pintaBarraCoche();
     (function late() {
-      if (!drv) return; requestAnimationFrame(late); const ahora = performance.now(), dt = Math.min(0.05, (ahora - drv.t) / 1000); drv.t = ahora;
-      const escribe = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== "range";
-      const vel = drv.vel || (escribe ? 0 : (teclas.ArrowUp ? 1 : 0) - (teclas.ArrowDown ? 1 : 0)), giro = escribe ? 0 : (teclas.ArrowRight ? 1 : 0) - (teclas.ArrowLeft ? 1 : 0);
-      if (giro) { drv.vol = Math.max(-1, Math.min(1, drv.vol + giro * dt * 1.6)); if (drv.pinta) drv.pinta(); if (!vel) poseEje(drv.rx, drv.rz, drv.psi); }
-      if (!vel) return;
-      const ds = vel * 1.5 * dt; drv.psi += ds * drv.vol / RrM; drv.rx += ds * Math.cos(drv.psi); drv.rz += ds * Math.sin(drv.psi); poseEje(drv.rx, drv.rz, drv.psi);
-      const u = drv.pts[drv.pts.length - 1]; if (Math.hypot(u.x - drv.rx, u.z - drv.rz) > 0.12) { drv.pts.push(V3(drv.rx, 0.02, drv.rz)); if (drv.pts.length > 4000) drv.pts.shift();
-        if (drv.linea) { man.remove(drv.linea); drv.linea.geometry.dispose(); } drv.linea = new THREE.Line(new THREE.BufferGeometry().setFromPoints(drv.pts), linea("#ffb224")); drv.linea.renderOrder = 65; man.add(drv.linea); }
-      alcanceMan = Math.max(alcanceMan, Math.hypot(drv.rx, drv.rz) + 6); if (v.amplia) v.amplia(alcanceMan); pide(2);
+      if (repro !== r) return; requestAnimationFrame(late); const ahora = performance.now(), dt = Math.min(0.05, (ahora - r.t) / 1000); r.t = ahora;
+      if (r.espera > 0) r.espera -= dt;
+      else { r.s += dt * 1.8;
+        while (r.i < n - 1 && ac[r.i] <= r.s) { const cambia = m.pts[r.i][3] && m.pts[r.i + 1][3] && m.pts[r.i][3] !== m.pts[r.i + 1][3]; if (cambia && !r.hecho[r.i]) { r.hecho[r.i] = 1; r.s = ac[r.i]; r.espera = 0.45; break; } r.i++; } }      // en cada cambio de marcha se para un momento
+      const a = m.pts[r.i - 1], b = m.pts[r.i], L = ac[r.i] - ac[r.i - 1], u = L > 1e-6 ? Math.max(0, Math.min(1, (r.s - ac[r.i - 1]) / L)) : 1; let dg = b[2] - a[2]; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI;
+      mueveC(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + dg * u);
+      const dx = pose.x * M - mandos.target.x, dz = pose.z * M - mandos.target.z; mandos.target.x += dx; mandos.target.z += dz; camara.position.x += dx; camara.position.z += dz; mandos.update(); pide();      // la vista acompaña al coche
+      if (r.s >= ac[n - 1]) { paraRepro(); pista("«" + m.nombre + "»: " + datosDe(m)); }
     })();
   }
-  addEventListener("keydown", (e) => { if (!drv || !e.key.startsWith("Arrow")) return; if (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== "range") return; teclas[e.key] = true; e.preventDefault(); }, true);
-  addEventListener("keyup", (e) => { teclas[e.key] = false; }, true);
+
+  // ---------- Calcular la mejor manera de aparcar: de donde está el coche a una plaza, esquivando lo que hay ----------
+  function metaDe(pl) { const r = rectDe(pl), largoZ = r.hy >= r.hx; return { x: r.cx, z: r.cy, g: largoZ ? pl.giro - Math.PI / 2 : pl.giro }; }      // el coche, centrado en la plaza y a lo largo de ella
+  function plazaMeta() {
+    const pl = cosas.filter((c) => c.def.forma === "plaza" && !c.oculta && !c.previa); if (!pl.length) return null; if (elegida && pl.includes(elegida)) return elegida;
+    const lejos = (c) => Math.hypot(c.x - pose.x, c.z - pose.z), libres = pl.filter((c) => { const m = metaDe(c); return lejos(c) > 1.2 && !tocan(m.x, m.z, m.g, true).length; });
+    return (libres.length ? libres : pl).sort((a, b) => lejos(a) - lejos(b))[0];
+  }
+  function calculaAparcar(pesoCambio) {
+    if (calculando || !puedeManiobrar) return; const pl = plazaMeta(); if (!pl) { pista("Pon antes una plaza de aparcamiento: es donde tiene que acabar el coche"); return; }
+    if (drv) dejaDeConducir(); if (repro) paraRepro();
+    const mt = metaDe(pl), psi = -pose.g, rects = []; let x0 = Math.min(pose.x, mt.x), x1 = Math.max(pose.x, mt.x), z0 = Math.min(pose.z, mt.z), z1 = Math.max(pose.z, mt.z);
+    for (const c of cosas) { if (!estorba(c)) continue; const r = rectDe(c), R = Math.hypot(r.hx, r.hy); if (Math.min(Math.hypot(r.cx - pose.x, r.cy - pose.z), Math.hypot(r.cx - mt.x, r.cy - mt.z)) > 25 + R) continue;
+      rects.push({ cx: r.cx, cy: r.cy, hx: r.hx, hy: r.hy, ang: -r.g }); x0 = Math.min(x0, r.cx - R); x1 = Math.max(x1, r.cx + R); z0 = Math.min(z0, r.cy - R); z1 = Math.max(z1, r.cy + R); }
+    const mg = 7, p = { coche: { ancho: OBJ.ancho, batalla: FM.batalla, volDel: FM.volDel, volTras: OBJ.largo / 2 + xtM, radioMin: RrM }, inicio: { x: pose.x + xtM * Math.cos(psi), y: pose.z + xtM * Math.sin(psi), th: psi }, meta: { x: mt.x, y: mt.z, th: -mt.g }, ambos: true,
+      rects, circulos: [], limites: { minX: x0 - mg, maxX: x1 + mg, minY: z0 - mg, maxY: z1 + mg }, margen: 0.1, tolPos: 0.1, tolAng: 0.05, pesoMarchaAtras: 1.3, pesoCambio: pesoCambio || 8, tiempoMs: 5000 };
+    calculando = { t: performance.now() }; pintaBotonesMan(); pista("Calculando la maniobra…");
+    const MARGENES = [0.1, 0.03]; let intento = 0;
+    const acaba = (r) => {
+      if ((!r || !r.ok) && r && intento + 1 < MARGENES.length) { intento++; p.margen = MARGENES[intento]; lanza(); return; }      // si con 10 cm no sale, se prueba rozando (3 cm)
+      calculando = null; const cm = Math.round(p.margen * 100);
+      if (!r || !r.ok) { pista(!r ? "No he podido hacer el cálculo" : r.motivo === "inicio_choca" ? "El coche ya toca algo donde está: apártalo un poco antes de calcular" : r.motivo === "meta_choca" ? "En esa plaza no cabe el coche (ni rozando, con " + cm + " cm a cada lado)" : r.motivo === "tiempo" ? "No me ha dado tiempo a encontrar una manera de llegar: prueba a acercar el coche o a quitar obstáculos" : "No he encontrado manera de llegar a la plaza, ni con " + cm + " cm de holgura"); pintaBotonesMan(); return; }
+      const pts = r.puntos.map((q) => [q.x - xtM * Math.cos(q.th), q.y - xtM * Math.sin(q.th), -q.th, q.marcha || 1]);
+      const m = anotaMem(pts, { nombre: "Calculada " + (cuentaMem + 1), calc: true, maniobras: r.maniobras, largo: r.largo, toques: 0, holgura: r.holguraMin });
+      pista("La mejor que he encontrado: " + datosDe(m) + (r.holguraMin != null && isFinite(r.holguraMin) ? " · holgura mínima " + Math.round(r.holguraMin * 100) + " cm" : "") + (intento ? " · muy justo: solo sale con menos de 10 cm de holgura" : "")); reproduce(m);
+    };
+    const aMano = () => import("./planifica.js").then((mod) => acaba(mod.planifica(p))).catch(() => acaba(null));
+    const lanza = () => { try { const w = new Worker(new URL("./planifica.js", import.meta.url), { type: "module" }); w.onmessage = (e) => { w.terminate(); acaba(e.data); }; w.onerror = () => { w.terminate(); aMano(); }; w.postMessage(p); } catch (err) { aMano(); } };
+    lanza();
+  }
+  function cajaMemorias() {                                          // lo que se ve en la ventana Maniobras: las guardadas y el cálculo
+    const caja = el("div", { className: "mems" }); caja.append(el("h4", { textContent: "Mis maniobras" }));
+    if (!memorias.length) caja.append(el("p", { className: "info", textContent: "Conduce el coche: cada recorrido se guarda aquí con su rastro, para repetirlo y compararlo con otros." }));
+    for (const m of memorias) {
+      const f = el("div", { className: "mem" }), pt = el("i"); pt.style.background = m.color;
+      const nom = Object.assign(bt(m.nombre, () => {}), { className: "nom", title: "Dos toques para cambiarle el nombre" });
+      nom.addEventListener("dblclick", () => { const i = el("input", { type: "text", value: m.nombre, maxLength: 40 }); let hecho = false; nom.replaceWith(i); i.focus(); i.select();
+        const pone = (si) => { if (hecho) return; hecho = true; if (si && i.value.trim()) { m.nombre = i.value.trim(); guardaMems(); } pintaBotonesMan(); };
+        i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") pone(true); else if (e.key === "Escape") pone(false); }); i.addEventListener("blur", () => pone(true)); });
+      const suena = repro && repro.m === m;
+      f.append(pt, nom, el("small", { textContent: datosDe(m) + (m.holgura != null && isFinite(m.holgura) ? " · holgura " + Math.round(m.holgura * 100) + " cm" : "") }),
+        Object.assign(bt(suena ? "■" : "▶", () => (suena ? paraRepro() : reproduce(m)), suena), { className: "mini", title: suena ? "Parar" : "Repetirla: el coche la recorre" }),
+        Object.assign(bt("", () => { m.ve = !m.ve; guardaMems(); pintaRastros(); pintaBotonesMan(); }), { className: "mini", innerHTML: m.ve ? OJO_SI : OJO_NO, title: m.ve ? "Su rastro se ve: tocar para esconderlo" : "Su rastro está escondido: tocar para verlo" }),
+        Object.assign(bt("✕", () => { if (repro && repro.m === m) paraRepro(); memorias.splice(memorias.indexOf(m), 1); guardaMems(); pintaRastros(); pintaBotonesMan(); }), { className: "mini quita", title: "Borrarla" }));
+      caja.append(f);
+    }
+    const pl = plazaMeta();
+    caja.append(el("div", { className: "grupo" }, calculando ? el("span", { textContent: "Calculando la mejor maniobra…" }) : Object.assign(bt("Calcular la mejor", () => calculaAparcar(8)), { title: "Busca cómo llegar a la plaza con las menos maniobras posibles, sin tocar nada" }),
+      calculando ? null : Object.assign(bt("…la más corta", () => calculaAparcar(1.5)), { title: "Lo mismo, pero buscando el recorrido más corto aunque tenga más maniobras" })));
+    caja.append(el("p", { className: "info", textContent: pl ? "Destino: «" + pl.def.nombre + "» (la plaza elegida o la libre más cercana). Paredes, columnas, bordillos, vehículos y demás cuentan como obstáculos." : "Para calcular hace falta una plaza de aparcamiento en la escena (Edición → Piezas → Plaza): ahí es donde tiene que acabar el coche." }));
+    return caja;
+  }
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
+#refCoche, #refHud { position: fixed; left: 50%; transform: translateX(-50%); z-index: 13; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 6px 10px; background: rgba(20, 23, 26, 0.92); border: 1px solid rgba(255, 178, 36, 0.55); border-radius: 14px; font: 12px/1.2 system-ui, sans-serif; color: var(--texto, #e9eef2); }
+#refCoche { bottom: 172px; } #refHud { bottom: 18px; }
+#refCoche[hidden], #refHud[hidden], #refPads[hidden] { display: none; }
+#refCoche button, #refHud button { font: inherit; color: inherit; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 5px 9px; cursor: pointer; }
+#refCoche button:hover, #refHud button:hover { background: rgba(255, 255, 255, 0.13); }
+#refCoche button.mini { min-width: 28px; padding: 5px 6px; } #refCoche input[type=range] { width: 110px; accent-color: var(--acento, #ffb224); }
+#refCoche output { min-width: 34px; text-align: right; cursor: text; border-bottom: 1px dashed rgba(232, 237, 242, 0.3); } #refCoche output input { width: 56px; font: inherit; color: inherit; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--acento, #ffb224); border-radius: 5px; }
+#refHud b, #refCoche b { color: var(--acento, #ffb224); font-weight: 600; } #refHud .dato { min-width: 190px; text-align: center; font-variant-numeric: tabular-nums; }
+#refHud button.quita { color: #ff8f85; border-color: rgba(255, 96, 84, 0.55); }
+#refPads { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 14; display: flex; justify-content: space-between; padding: 0 14px; pointer-events: none; }
+#refPads > div { display: flex; gap: 12px; pointer-events: auto; }
+#refPads button { width: 68px; height: 68px; border-radius: 50%; font-size: 24px; color: #e9eef2; background: rgba(20, 23, 26, 0.72); border: 1.5px solid rgba(255, 255, 255, 0.35); -webkit-user-select: none; user-select: none; touch-action: none; }
+#refPads button.on { background: rgba(255, 178, 36, 0.85); color: #14171a; border-color: #ffb224; }
+body.refConduce #refPista { bottom: 100px; }
+@media (pointer: coarse), (max-width: 700px) { #refHud { bottom: auto; top: max(48px, env(safe-area-inset-top)); } #refHud .dato { min-width: 0; } #refCoche { bottom: auto; top: 48px; } }
+.refV .mems { flex-basis: 100%; width: 100%; margin-top: 4px; } .refV .mems h4 { margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--tenue, #9aa4ad); text-transform: uppercase; letter-spacing: 0.04em; }
+.refV .mem { display: flex; align-items: center; gap: 6px; margin: 3px 0; } .refV .mem i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.refV .mem .nom { flex: 1 1 auto; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .refV .mem small { flex: none; color: var(--tenue, #9aa4ad); font-size: 11px; } .refV .mem input { flex: 1 1 auto; min-width: 0; font: inherit; }
+.refV .mem button.mini { flex: none; padding: 3px 5px; min-width: 26px; line-height: 0; } .refV .mem button.mini svg { width: 16px; height: 16px; } .refV .mem button.mini:not(:has(svg)) { line-height: 1.2; }
+` }));
+  // ---------- Mapa de fondo: la foto aérea de un sitio real (ortofoto PNOA del IGN), a escala, para trazar encima paredes, bordillos y plazas ----------
+  const CLAVE_MAPA = "visor3d.mapa"; let mapaEstado = "";
+  const mapaDatos = Object.assign({ texto: "", lat: null, lon: null, lado: 60, giro: 0, op: 100, x: 0, z: 0 }, (() => { try { return JSON.parse(localStorage.getItem(CLAVE_MAPA) || "null") || {}; } catch (err) { return {}; } })());
+  const credMapa = el("div", { id: "refMapaCred", hidden: true, textContent: "Ortofoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)" }); document.body.appendChild(credMapa);
+  function leeSitio(tx) {                                           // unas coordenadas escritas ("40.4169, -3.7022") o las que lleva un enlace de Google Maps
+    const m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(tx) || /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/.exec(tx) || /[?&](?:q|ll|query)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/.exec(tx) || /^\s*(-?\d+\.\d+)\s*[,; ]\s*(-?\d+\.\d+)\s*$/.exec(tx);
+    if (!m) return null; const lat = +m[1], lon = +m[2]; return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
+  }
+  const guardaMapa = () => { try { const d = mapaDatos; localStorage.setItem(CLAVE_MAPA, JSON.stringify({ texto: d.texto, lat: d.lat, lon: d.lon, lado: d.lado, giro: d.giro, op: d.op, x: d.x, z: d.z })); } catch (err) { /* sin sitio */ } };
+  async function buscaMapa() {
+    const tx = mapaDatos.texto.trim(); if (!tx) { mapaEstado = "Escribe una dirección, unas coordenadas o pega un enlace de Google Maps."; pintaEd(); return; }
+    let ll = leeSitio(tx);
+    try {
+      if (!ll) {
+        if (/goo\.gl|maps\.app/.test(tx)) { mapaEstado = "Ese enlace corto no lleva las coordenadas. En Google Maps, botón derecho sobre el sitio y toca los números que salen arriba para copiarlos; pégalos aquí."; pintaEd(); return; }
+        mapaEstado = "Buscando la dirección…"; pintaEd();
+        const j = await (await fetch("https://www.cartociudad.es/geocoder/api/geocoder/find?q=" + encodeURIComponent(tx))).json(); if (!j || j.lat == null) throw new Error("sin resultado"); ll = [+j.lat, +j.lng];
+      }
+      mapaDatos.lat = ll[0]; mapaDatos.lon = ll[1]; mapaDatos.x = 0; mapaDatos.z = 0; mapaDatos.giro = 0; await cargaMapa();
+    } catch (err) { mapaEstado = "No he encontrado ese sitio. Prueba con calle, número y pueblo, o con las coordenadas."; pintaEd(); }
+  }
+  function cargaMapa() {
+    const d = mapaDatos; if (d.lat == null) return Promise.resolve(); mapaEstado = "Cargando la foto aérea…"; pintaEd();
+    const R = 6378137, mx = d.lon * Math.PI / 180 * R, my = Math.log(Math.tan(Math.PI / 4 + d.lat * Math.PI / 360)) * R, h = d.lado / 2 / Math.cos(d.lat * Math.PI / 180), lado = Math.max(256, Math.min(2048, Math.round(d.lado / 0.1)));      // la foto tiene unos 25 cm por punto: pedirla más fina solo la devuelve a cuadros      // en la proyección del mapa, un metro de verdad mide 1/cos(latitud)
+    const url = "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=EPSG:3857&BBOX=" + [mx - h, my - h, mx + h, my + h].map((q) => q.toFixed(2)).join(",") + "&WIDTH=" + lado + "&HEIGHT=" + lado + "&FORMAT=image/jpeg";
+    return new Promise((ok) => { const img = new Image(); img.crossOrigin = "anonymous";
+      img.onload = () => { ponMapa(img); mapaEstado = ""; guardaMapa(); pintaEd(); ok(); };
+      img.onerror = () => { mapaEstado = "No he podido bajar la foto aérea (¿sin conexión, o un sitio de fuera de España?)."; pintaEd(); ok(); }; img.src = url; });
+  }
+  function ponMapa(img) {
+    quitaMapa(true); const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.rotation.x = -Math.PI / 2; m.renderOrder = -5;      // se pinta antes que el coche, para no taparlo
+    const g = new THREE.Group(); g.add(m); raiz.add(g); mapa = { img, g, m }; credMapa.hidden = false; colocaMapa();
+    alcanceMan = Math.max(alcanceMan, mapaDatos.lado / 2); if (v.amplia) v.amplia(alcanceMan);       // con el mapa puesto, la vista puede recorrerlo entero
+  }
+  function colocaMapa() { if (!mapa) return; const d = mapaDatos; mapa.g.position.set(d.x, YS + 0.002, d.z); mapa.g.rotation.y = d.giro * Math.PI / 180; mapa.m.scale.set(d.lado, d.lado, 1); { const mt = mapa.m.material, tr = d.op < 100; if (mt.transparent !== tr) { mt.transparent = tr; mt.depthWrite = !tr; mt.needsUpdate = true; } mt.opacity = d.op / 100; } guardaMapa(); pide(); pintaPlano(); }
+  function quitaMapa(calla) { if (mapa) { raiz.remove(mapa.g); mapa.m.material.map.dispose(); mapa.m.material.dispose(); mapa.m.geometry.dispose(); mapa = null; } credMapa.hidden = true; if (!calla) { pide(); pintaPlano(); pintaEd(); } }
+  function cajaMapa() {                                              // el apartado del mapa en la ventana de edición
+    const d = mapaDatos, de = el("details", { className: "ajustes" }, el("summary", { textContent: "Mapa de fondo (foto aérea real)" })); de.open = !!cajaMapa.abierta || !!mapa; de.addEventListener("toggle", () => { cajaMapa.abierta = de.open; });
+    const fila = (tx, ...h) => el("div", { className: "grupo" }, tx ? el("span", { textContent: tx }) : null, ...h);
+    const i = el("input", { type: "text", value: d.texto, placeholder: "Dirección, coordenadas o enlace de Google Maps", className: "sitio" }); i.addEventListener("input", () => { d.texto = i.value; }); i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") buscaMapa(); });
+    const [rl, ol] = deslizador(20, 200, 10, d.lado, (x) => { d.lado = x; }, (x) => x + " m"); rl.addEventListener("change", () => { if (mapa) cargaMapa(); });
+    de.append(el("div", { className: "grupo" }, i, bt("Buscar", buscaMapa)), fila("Lado que se ve", rl, ol));
+    if (mapa) de.append(fila("Girar", ...deslizador(-180, 180, 1, d.giro, (x) => { d.giro = x; colocaMapa(); }, (x) => x + "°")), fila("Mover a lo largo", ...deslizador(-d.lado / 2, d.lado / 2, 0.1, d.x, (x) => { d.x = x; colocaMapa(); }, (x) => num(x, 1) + " m")),
+      fila("Mover a lo ancho", ...deslizador(-d.lado / 2, d.lado / 2, 0.1, d.z, (x) => { d.z = x; colocaMapa(); }, (x) => num(x, 1) + " m")), fila("Se ve", ...deslizador(10, 100, 5, d.op, (x) => { d.op = x; colocaMapa(); }, (x) => x + " %")), fila("", bt("Quitar el mapa", () => quitaMapa())));
+    else if (d.lat != null) de.append(fila("", bt("Volver a poner el último", () => cargaMapa())));
+    de.append(el("p", { className: "info", textContent: mapaEstado || (mapa ? "Está a escala real y con el norte hacia arriba en el plano. Traza encima paredes, bordillos y plazas, y lleva el coche a su sitio (tócalo y arrástralo)." : "Foto aérea del Instituto Geográfico Nacional (solo España). Si escribes una dirección, se busca en su servicio CartoCiudad.") }));
+    return de;
+  }
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
+#refMapaCred { position: fixed; left: 8px; bottom: 3px; z-index: 5; font: 10px/1.2 system-ui, sans-serif; color: rgba(255, 255, 255, 0.62); pointer-events: none; text-shadow: 0 1px 2px #000; } #refMapaCred[hidden] { display: none; }
+.refV input.sitio { flex: 1 1 150px; min-width: 0; font: inherit; color: var(--texto, #e9eef2); background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 7px; padding: 5px 7px; }
+#refCoche button, #refHud button { min-height: 0; min-width: 0; }
+.refV .mem { flex-wrap: wrap; } .refV .mem small { order: 9; flex-basis: 100%; padding-left: 16px; margin-top: -2px; }
+` }));
+  // ---------- Móvil: una palanca para recorrer el mundo (no solo girar alrededor del coche) y botones de acercar y alejar ----------
+  if (MOVIL) {
+    const pal = el("div", { id: "refPalanca", title: "Arrastra para moverte por el suelo" }, el("i")), zoomB = el("div", { id: "refZoom" }); document.body.append(pal, zoomB);
+    let pv = null;
+    const paso = () => {
+      if (!pv) return; requestAnimationFrame(paso); const ahora = performance.now(), dt = Math.min(0.05, (ahora - pv.t) / 1000); pv.t = ahora; if (!pv.x && !pv.y) return;
+      const m = camara.matrixWorld.elements, rx = m[0], rz = m[2]; let fx = -m[8], fz = -m[10]; if (Math.hypot(fx, fz) < 0.05) { fx = m[4]; fz = m[6]; }      // mirando en picado, "adelante" es hacia arriba de la pantalla
+      const nf = Math.hypot(fx, fz) || 1, nr = Math.hypot(rx, rz) || 1, vel = Math.max(1.5, camara.position.distanceTo(mandos.target) * 0.6) * dt, dx = (rx / nr * pv.x - fx / nf * pv.y) * vel, dz = (rz / nr * pv.x - fz / nf * pv.y) * vel;
+      mandos.target.x += dx; mandos.target.z += dz; camara.position.x += dx; camara.position.z += dz;
+      const lejos = Math.hypot(mandos.target.x, mandos.target.z) / M + 4; if (lejos > alcanceMan) { alcanceMan = lejos; if (v.amplia) v.amplia(alcanceMan); }
+      mandos.update(); pide();
+    };
+    const lee = (e) => { const r = pal.getBoundingClientRect(), R = r.width / 2 - 14; let x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2); const L = Math.hypot(x, y); if (L > R) { x *= R / L; y *= R / L; } pv.x = x / R; pv.y = y / R; pal.firstChild.style.transform = "translate(" + x.toFixed(1) + "px, " + y.toFixed(1) + "px)"; };
+    pal.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); try { pal.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } pv = { id: e.pointerId, x: 0, y: 0, t: performance.now() }; lee(e); paso(); });
+    pal.addEventListener("pointermove", (e) => { if (pv && e.pointerId === pv.id) lee(e); });
+    const fin = (e) => { if (pv && e.pointerId === pv.id) { pv = null; pal.firstChild.style.transform = ""; } }; pal.addEventListener("pointerup", fin); pal.addEventListener("pointercancel", fin);
+    for (const [tx, s, tit] of [["+", -1, "Acercar"], ["−", 1, "Alejar"]]) { const b = el("button", { type: "button", textContent: tx, title: tit }); let z = null; b.style.touchAction = "none";
+      const gira = () => { if (!z) return; requestAnimationFrame(gira); const ahora = performance.now(), dt = Math.min(0.05, (ahora - z) / 1000); z = ahora; camara.position.sub(mandos.target).multiplyScalar(Math.exp(s * dt * 1.4)).add(mandos.target); mandos.update(); pide(); };
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } z = performance.now(); gira(); }); const para = () => { z = null; }; b.addEventListener("pointerup", para); b.addEventListener("pointercancel", para); b.addEventListener("contextmenu", (e) => e.preventDefault()); zoomB.append(b); }
+    let hoja = null; setInterval(() => { const h = panel.hidden ? 0 : Math.round(innerHeight - panel.getBoundingClientRect().top + 46); if (h !== hoja) { hoja = h; document.body.style.setProperty("--refHoja", h + "px"); } }, 400);      // con el menú de referencias abierto abajo, la palanca sube para no quedar debajo
+  }
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
+#refPalanca { position: fixed; left: 12px; bottom: max(108px, var(--refHoja, 0px)); z-index: 12; width: 92px; height: 92px; border-radius: 50%; background: rgba(20, 23, 26, 0.5); border: 1.5px solid rgba(255, 255, 255, 0.28); touch-action: none; -webkit-user-select: none; user-select: none; }
+#refPalanca i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgba(255, 178, 36, 0.9); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); pointer-events: none; }
+#refZoom { position: fixed; right: 12px; bottom: max(108px, var(--refHoja, 0px)); z-index: 12; display: flex; flex-direction: column; gap: 8px; }
+#refZoom button { width: 44px; height: 44px; border-radius: 50%; font-size: 22px; line-height: 1; color: #e9eef2; background: rgba(20, 23, 26, 0.6); border: 1.5px solid rgba(255, 255, 255, 0.28); padding: 0; min-height: 0; touch-action: none; }
+body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanca, body.caminando #refZoom, body.refConduce #direccion { display: none; }
+#refBola .hist { position: absolute; left: -30px; top: 2px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 16px; color: rgba(232, 237, 242, 0.55); cursor: pointer; border-radius: 7px; }
+#refBola .hist.dos { top: 30px; } #refBola .hist:hover { color: var(--acento, #ffb224); background: rgba(255, 255, 255, 0.06); }
+@media (pointer: coarse) { #refBola .hist { width: 32px; height: 32px; left: -38px; top: -2px; font-size: 19px; color: rgba(232, 237, 242, 0.8); background: rgba(20, 23, 26, 0.7); } #refBola .hist.dos { top: 36px; } }
+@media (pointer: coarse), (max-width: 700px) {
+  #refCoche { top: auto; bottom: max(208px, calc(var(--refHoja, 0px) + 100px)); } #refCoche button.mini:nth-of-type(-n+4), #refCoche input[type=range] { display: none; }
+  #refHud { top: 96px; left: 8px; right: 104px; transform: none; max-width: none; justify-content: flex-start; } #refHud b { display: none; } #refHud .dato { flex-basis: 100%; text-align: left; }
+}
+` }));
   // Montar una entrada o un garaje con paredes a medida (un grupo de figuras "Pared": luego se pueden mover, girar o cambiar una a una)
   const ENT = { calle: 6, puerta: 2.5, fondo: 5, ancho: 3, alto: 2.2 };
   function montaEntrada() {
@@ -1576,10 +1927,11 @@ export async function iniciaReferencias(v) {
     agrupa(hechas, "Mi entrada"); callado = antes; elige(null); alcanceMan = Math.max(alcanceMan, 14); if (v.amplia) v.amplia(alcanceMan); pintaPanel(); pintaBotonesMan(); pide();
   }
   // ---------- Mover el coche escaneado y aparcamientos ya montados ----------
-  function colocaCoche(x, z, grados) {                               // lleva el coche del visor a otro sitio (metros y grados), para encajarlo
+  function colocaCoche(x, z, grados, sinMirar) {                     // lleva el coche del visor a otro sitio (metros y grados), para encajarlo
     if (!puedeManiobrar) return; if (maniobra && maniobra.tipo !== "colocado") quitaManiobra();
     if (!maniobra) { ladoMan = 1; man.scale.z = 1; maniobra = { tipo: "colocado", paso: null, queda: true, dur: 0, t0: 0 }; alcanceMan = Math.max(alcanceMan, 14); if (v.amplia) v.amplia(alcanceMan); }
-    mueveC(x, z, grados * Math.PI / 180); mandos.target.set(x * M, mandos.target.y, z * M); mandos.update(); pide();
+    mueveC(x, z, grados * Math.PI / 180); if (!sinMirar) { mandos.target.set(x * M, mandos.target.y, z * M); mandos.update(); } pide();
+    if (cocheSel && barraC._r && document.activeElement !== barraC._r) { const gr = Math.round(pose.g * 180 / Math.PI); barraC._r.value = gr; barraC._o.textContent = gr + "°"; }
   }
   const APARCA = [["bateria", "En batería"], ["linea", "En línea"], ["espiga", "En espiga"], ["garaje", "Plaza de garaje"]];
   function montaAparcamiento(tipo) {                                 // plazas pintadas, coches vecinos y bordillos alrededor del coche del visor
@@ -1600,8 +1952,8 @@ export async function iniciaReferencias(v) {
   }
   function quitaManiobra() {
     if (maniobra && maniobra.tipo === "colocado") { mandos.target.set(0, mandos.target.y, 0); mandos.update(); }
-    drv = null; for (const c of cosas) c.toca = false; rozando = [];
-    maniobra = null; alcanceMan = 0; if (puedeManiobrar) mueveC(0, 0, 0); if (v.amplia) v.amplia(0); edificios.length = 0;
+    if (drv) dejaDeConducir(); if (repro) paraRepro(); for (const c of cosas) c.toca = false; rozando = [];
+    maniobra = null; alcanceMan = mapa ? mapaDatos.lado / 2 : 0; if (puedeManiobrar) mueveC(0, 0, 0); if (v.amplia) v.amplia(alcanceMan); edificios.length = 0;
     for (const c of cosas.filter((c) => c.deEscena)) quita(c);
     while (man.children.length) { const o = man.children[0]; man.remove(o); o.traverse((q) => { if (q.geometry) q.geometry.dispose(); if (q.material) for (const m of [].concat(q.material)) if (m.map) { m.map.dispose(); m.dispose(); } }); }
     for (const q of etqMan) { q.e.remove(); q.palo.remove(); } etqMan.length = 0; med.visible = conMedidas; pide(); pintaBotonesMan();
@@ -1713,15 +2065,8 @@ export async function iniciaReferencias(v) {
       bt("Aparcar en línea", () => (maniobra && maniobra.tipo === "linea" ? quitaManiobra() : haceManiobra("linea")), !!maniobra && maniobra.tipo === "linea"));
     if (maniobra) botonesMan.append(bt("↻ Repetir", () => haceManiobra(maniobra.tipo)), bt("⇄ Cambiar de lado", () => haceManiobra(maniobra.tipo, 0, -ladoMan)));
     const enCalle = !!maniobra && maniobra.tipo === "calle";
-    botonesMan.append(bt("Dar la vuelta en una calle", () => (enCalle ? quitaManiobra() : haceManiobra("calle")), enCalle), bt("Conducir yo", () => conduce(!drv), !!drv));
-    if (drv) {
-      const [r, o] = deslizador(-100, 100, 5, Math.round(drv.vol * 100), (x) => { drv.vol = x / 100; poseEje(drv.rx, drv.rz, drv.psi); }, (x) => (x === 0 ? "recto" : Math.abs(x) + " % " + (x > 0 ? "der." : "izq.")));
-      drv.pinta = () => { r.value = Math.round(drv.vol * 100); o.textContent = drv.vol === 0 ? "recto" : Math.abs(Math.round(drv.vol * 100)) + " % " + (drv.vol > 0 ? "der." : "izq."); };
-      const pulsa = (texto, vel) => { const b = el("button", { type: "button", textContent: texto, title: "Mantener pulsado (o las flechas del teclado)" }); b.style.touchAction = "none"; const fin = () => { if (drv) drv.vel = 0; };
-        b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (drv) drv.vel = vel; try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } }); b.addEventListener("pointerup", fin); b.addEventListener("pointercancel", fin); return b; };
-      infoRoce = el("p", { className: "info" }); infoRoce.style.color = "#ff8a80";
-      botonesMan.append(el("span", { textContent: "Volante" }), r, o, pulsa("▲ Avanzar", 1), pulsa("▼ Atrás", -1), bt("Volver al sitio", () => conduce(true)), infoRoce);
-    }
+    botonesMan.append(bt("Dar la vuelta en una calle", () => (enCalle ? quitaManiobra() : haceManiobra("calle")), enCalle), bt("Conducir", () => conduce(!drv), !!drv));
+    infoRoce = null; botonesMan.append(cajaMemorias());
     const de = el("details", { className: "ajustes" }, el("summary", { textContent: "Montar mi entrada o garaje" })); de.open = !!botonesMan._entrada; de.addEventListener("toggle", () => { botonesMan._entrada = de.open; });
     for (const [k, tx] of [["calle", "Ancho de la calle"], ["puerta", "Ancho de la puerta"], ["ancho", "Ancho por dentro"], ["fondo", "Fondo"], ["alto", "Alto de las paredes"]]) {
       const i = el("input", { type: "number", min: 0.5, max: 30, step: 0.05, value: ENT[k] }); i.addEventListener("change", () => { ENT[k] = Math.max(0.5, Math.min(30, +i.value || ENT[k])); }); de.append(el("div", { className: "grupo" }, el("span", { textContent: tx + " (m)" }), i)); }
@@ -1761,7 +2106,7 @@ export async function iniciaReferencias(v) {
     let a = Math.max(alcanceMan, porCuadro); for (const c of cosas) a = Math.max(a, Math.hypot(c.x, c.z) + radioDe(c));
     const medio = camara.fov * Math.PI / 360, mh = Math.min(medio, Math.atan(Math.tan(medio) * camara.aspect));
     if (maxAntes == null || mandos.maxDistance < maxAntes) maxAntes = mandos.maxDistance;
-    mandos.maxDistance = Math.max(maxAntes, Math.min((a * 1.25 * M) / Math.tan(mh), Math.max(OBJ.largo, 4) * M * 6));
+    mandos.maxDistance = Math.max(maxAntes, Math.min((a * 1.25 * M) / Math.tan(mh), Math.max(Math.max(OBJ.largo, 4) * M * 6, mapa ? Math.min(190, mapaDatos.lado * M * 1.3) : 0)));      // con un mapa puesto se puede subir hasta verlo entero
   }
   // ---------- Bola de vista (arriba a la derecha) ----------
   // Una esfera que gira con la cámara y lleva dentro la escena en pequeño: el objeto, los coches y las figuras. Arrastrarla gira la vista;
@@ -1771,7 +2116,9 @@ export async function iniciaReferencias(v) {
   let desplaza = false; const giro0 = { uno: mandos.touches.ONE, izq: mandos.mouseButtons.LEFT, pant: mandos.screenSpacePanning };
   manoB.addEventListener("click", () => { desplaza = !desplaza; manoB.classList.toggle("si", desplaza); mandos.touches.ONE = desplaza ? THREE.TOUCH.PAN : giro0.uno; mandos.mouseButtons.LEFT = desplaza ? THREE.MOUSE.PAN : giro0.izq; mandos.screenSpacePanning = desplaza ? false : giro0.pant;
     if (!document.body.classList.contains("demo")) pista(desplaza ? "Desplazar: arrastra con un dedo para recorrer el suelo. Toca otra vez el botón para volver a girar." : "Girar: un dedo gira, dos acercan y desplazan."); });
-  bola.append(lzB, asaB, botonPlano, manoB, cajaPlano); document.body.appendChild(bola); movible(bola); ponCajaPlano(); pintaPlano();
+  const atrasB = el("div", { className: "hist", textContent: "↶", title: "Deshacer (Ctrl+Z)" }), adelanteB = el("div", { className: "hist dos", textContent: "↷", title: "Rehacer (Ctrl+Mayús+Z)" });
+  for (const [b, d] of [[atrasB, -1], [adelanteB, 1]]) { b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.addEventListener("click", () => deshace(d)); }
+  bola.append(lzB, asaB, botonPlano, manoB, atrasB, adelanteB, cajaPlano); document.body.appendChild(bola); movible(bola); ponCajaPlano(); pintaPlano();
   const FRB = (v.frente ?? (window.__visor && window.__visor.MODELO && window.__visor.MODELO.frente) ?? 90) * Math.PI / 180, fX = Math.sin(FRB), fZ = Math.cos(FRB);      // hacia dónde mira el frente
   const EJESB = [["F", fX, 0, fZ, "#ffb224", "De frente"], ["T", -fX, 0, -fZ, "#c08a3a", "Por detrás"], ["D", -fZ, 0, fX, "#3fd6d0", "Lado derecho"], ["I", fZ, 0, -fX, "#2f9e99", "Lado izquierdo"], ["A", 0, 1, 0, "#e8edf2", "Desde arriba"]];
   let pomosB = [], sobreB = -1, arB = null, vueloB = 0;
@@ -1850,5 +2197,6 @@ export async function iniciaReferencias(v) {
   if (new URLSearchParams(location.search).has("medidas")) medidas(true);
   const pre = new URLSearchParams(location.search).get("ref");     // ?ref=hombre,mujer,maleta_cabina pone esas referencias al cargar
   if (pre != null) { abre(true); for (const id of pre.split(",")) if (id) pon(id); }
-  return { coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduce, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
+  cocheListo = true;
+  return { conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
 }

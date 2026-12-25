@@ -10,3 +10,73 @@ golf_r32.glb    "Golf R32", de Nick Broad (https://sketchfab.com/nickbroad)
                 https://sketchfab.com/3d-models/golf-r32-8171332b39be45e896a7fdf3c3e66354
 ibiza_1996.glb  "1996 Seat Ibiza (Free Download)", de Ricy (https://sketchfab.com/ngon_3d)
                 https://sketchfab.com/3d-models/1996-seat-ibiza-free-download-aca74285d9874785bff308c7c288f445
+
+Segunda tanda (autobuses, camiones, furgonetas y más turismos), también de Sketchfab con licencia CC BY 4.0.
+Además de lo anterior: a algunos se les ha copiado la rueda a las cuatro esquinas, quitado piezas sobrantes,
+unido las piezas en una malla o ajustado el ancho al del vehículo real (está apuntado, uno por uno, en
+referencias/coches_descargados/lista_nuevos.json).
+
+bus_urbano.glb  "Generic Town Bus", de own.guest (https://sketchfab.com/own.guest)
+                https://sketchfab.com/3d-models/generic-town-bus-14fe03d792914d51b6c6250b393c44fd
+citaro.glb      "Low Poly Mercedes-Benz Citaro 530", de giosassets (https://sketchfab.com/giosassets)
+                https://sketchfab.com/3d-models/low-poly-mercedes-benz-citaro-530-881e83d1378c496eb8e42708a4ad3b96
+autocar.glb     "Coach bus", de own.guest (https://sketchfab.com/own.guest)
+                https://sketchfab.com/3d-models/coach-bus-89866d7d4a314f1f81b024280b1cf416
+irizar_i6s.glb  "3D Scanned Irizar i6S 3-axle (RHD) [Free]", de agent (https://sketchfab.com/agentmooshroom5)
+                https://sketchfab.com/3d-models/3d-scanned-irizar-i6s-3-axle-rhd-free-9274a9b7a0b445dbb1c2bedf5d93ad6b
+man_tgx.glb     "MAN TGX 2010 V8 – High-Detail Semi-Truck", de DevPoly3D (https://sketchfab.com/DevPoly3D)
+                https://sketchfab.com/3d-models/man-tgx-2010-v8-high-detail-semi-truck-34ce748d9a4b4de7b035cfe5cb97f5d1
+man_tgx_caja.glb"2010 Man TGX Rigid Box", de tonielpro520 (https://sketchfab.com/tonielpro520)
+                https://sketchfab.com/3d-models/2010-man-tgx-rigid-box-610d6cb8a1194bd4b7312814f2fce80e
+iveco_trailer.glb"Caminhão Genérico Iveco Stralis com Semi Reboque", de LuizZed36 (https://sketchfab.com/LuizZed36)
+                https://sketchfab.com/3d-models/caminhao-generico-iveco-stralis-com-semi-reboque-9487045ea4654a0f9d7c7f9707e8f06f
+semi_artbor.glb "Semi Trailer Low poly Animated", de Artbor (https://sketchfab.com/Artbor)
+                https://sketchfab.com/3d-models/semi-trailer-low-poly-animated-c40a3fb85f1c4d28a4c6c23710819c14
+semirremolque.glb"Truck Trailer", de cmitche1 (https://sketchfab.com/cmitche1)
+                https://sketchfab.com/3d-models/truck-trailer-cd9a5677626f4b648a4a3b1e0d9ca5b9
+sprinter.glb    "Mercedes-Benz Sprinter", de Savelliy 07 (https://sketchfab.com/savelliy07)
+                https://sketchfab.com/3d-models/mercedes-benz-sprinter-152f62800be34652af0545487129ca2e
+transit.glb     "Ford Transit", de Nieve5677 (https://sketchfab.com/niev)
+                https://sketchfab.com/3d-models/ford-transit-946d0b4c7ba040479b83cc5ebeaa7d68
+c15.glb         "1984 Citroën C15 RD", de tonielpro520 (https://sketchfab.com/tonielpro520)
+                https://sketchfab.com/3d-models/1984-citroen-c15-rd-704324eda30743a2b14f893965426c38
+ibiza_mk3.glb   "Seat Ibiza MK3 Cupra 2006", de Merc_TV (https://sketchfab.com/szymonpasterczyk)
+                https://sketchfab.com/3d-models/seat-ibiza-mk3-cupra-2006-9192eb32bbf9468fad06ac222f6ae61a
+leon_mk1.glb    "SEAT León MK1 1996-2006", de Merc_TV (https://sketchfab.com/szymonpasterczyk)
+                https://sketchfab.com/3d-models/seat-leon-mk1-1996-2006-f6ee13885f2d461d84b9a17a2f36bb47
+ateca.glb       "2019 Seat Ateca", de danyildizhs (https://sketchfab.com/danyildizhs)
+                https://sketchfab.com/3d-models/2019-seat-ateca-c260e999ad134a81aef417aecfcf0886
+clio_rs.glb     "Asphalt 8 - Renault CLIO R.S. 200 EDC", de IWillSearchNewModelz (https://sketchfab.com/iwillsearch69)
+                https://sketchfab.com/3d-models/asphalt-8-renault-clio-rs-200-edc-d5b4f064728e444bb369621285790672
+megane4_rs.glb  "2018 Renault Megane R.S. Trophy 300", de Galaxy Car Showroom (https://sketchfab.com/adrianaflak09)
+                https://sketchfab.com/3d-models/2018-renault-megane-rs-trophy-300-9bce63693bc2458ab8b3a9170f1718f7
+focus.glb       "Ford Focus Sedan", de Luquita (https://sketchfab.com/speedmodel)
+                https://sketchfab.com/3d-models/ford-focus-sedan-ed2e9355b8a64e6a8700973df1a5b8f0
+fiesta.glb      "Ford Fiesta", de Nieve5677 (https://sketchfab.com/niev)
+                https://sketchfab.com/3d-models/ford-fiesta-8c3d2a32d39349a3909b7282c805eab7
+corsa_d.glb     "Opel Corsa D OPC 2010", de Merc_TV (https://sketchfab.com/szymonpasterczyk)
+                https://sketchfab.com/3d-models/opel-corsa-d-opc-2010-89b90ac3b5fd4863bf8f975d00762754
+peugeot_208.glb "Nouvelle Peugeot 208 - lowpoly", de Gruny (https://sketchfab.com/grunystudio)
+                https://sketchfab.com/3d-models/nouvelle-peugeot-208-lowpoly-3d4a1578573645de9a2915e93b7edcf7
+peugeot_308.glb "2018 Peugeot 308", de tonielpro520 (https://sketchfab.com/tonielpro520)
+                https://sketchfab.com/3d-models/2018-peugeot-308-4676332e370b4333b76ddc9910ceae7e
+c3.glb          "Citroën C3 MK1 2002-2012", de Merc_TV (https://sketchfab.com/szymonpasterczyk)
+                https://sketchfab.com/3d-models/citroen-c3-mk1-2002-2012-2322e041be9f414690bb1621e70827dd
+sandero.glb     "Dacia Sandero 2018", de シRuletăシ (https://sketchfab.com/romanian_guy_0069)
+                https://sketchfab.com/3d-models/dacia-sandero-2018-8ee1188f4d694d4c9b648c8dd5b471da
+duster.glb      "2011 Dacia (Renault) Duster", de razor24 (https://sketchfab.com/razor24)
+                https://sketchfab.com/3d-models/2011-dacia-renault-duster-30bc2e09de66426bb67be72c95fa2476
+qashqai.glb     "2018 Nissan Qashqai", de 007 (https://sketchfab.com/tangwang920)
+                https://sketchfab.com/3d-models/2018-nissan-qashqai-1dfd912e906a47ea8a2e261772b80498
+tucson.glb      "2015 Hyundai Tucson", de razor24 (https://sketchfab.com/razor24)
+                https://sketchfab.com/3d-models/2015-hyundai-tucson-7674a3bd168a451daf73fc0a33d39589
+yaris.glb       "2001 Toyota Yaris", de Dave Love SketchFab (https://sketchfab.com/Tyler_Dave)
+                https://sketchfab.com/3d-models/2001-toyota-yaris-443fd49eb0844557a06854cae0b61267
+fiat500.glb     "Fiat Abarth 500", de Luquita (https://sketchfab.com/speedmodel)
+                https://sketchfab.com/3d-models/fiat-abarth-500-b59a403dfa1d40318c1126e658f87c19
+a3.glb          "Audi A3 3.2 DSG Quattro (Type 8P)", de Mona x Supercars (https://sketchfab.com/Car2022)
+                https://sketchfab.com/3d-models/audi-a3-32-dsg-quattro-type-8p-070e6a27527a433baae83f55a40df536
+tesla3.glb      "Tesla Model 3", de David_Holiday (https://sketchfab.com/David_Holiday)
+                https://sketchfab.com/3d-models/tesla-model-3-123c10f376ec4f18b93c73afc382808b
+corolla.glb     "Toyota Corola", de danieljorge435 (https://sketchfab.com/danieljorge435)
+                https://sketchfab.com/3d-models/toyota-corola-aab1b90a73f7416890c31a8927cc5038
