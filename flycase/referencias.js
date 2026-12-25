@@ -34,7 +34,7 @@ const ESTILO = `
   background: rgba(20, 23, 26, 0.82); border: 1px solid var(--linea); border-radius: 6px; padding: 2px 6px; }
 .refEtq.cota { border-color: var(--acento); color: var(--acento); font-variant-numeric: tabular-nums; }
 .refEtq.elegida { border-color: var(--acento); }
-#refFicha { position: fixed; right: 12px; top: 96px; width: 250px; z-index: 11; background: rgba(20, 23, 26, 0.9); border: 1px solid var(--linea); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
+#refFicha { position: fixed; right: 12px; top: 96px; width: 292px; z-index: 11; background: rgba(20, 23, 26, 0.9); border: 1px solid var(--linea); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
 #refFicha[hidden] { display: none; }
 #refFicha h2 { font: 600 16px var(--titulo); margin: 0; }
 #refFicha .cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
@@ -42,7 +42,8 @@ const ESTILO = `
 #refFicha.plegada { width: auto; } #refFicha.plegada .cab { margin: 0; } #refFicha.plegada > :not(.cab) { display: none; }
 #refFicha table { border-collapse: collapse; width: 100%; }
 #refFicha td { padding: 2px 0; vertical-align: top; }
-#refFicha td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--acento); white-space: nowrap; padding-left: 8px; }
+#refFicha td:first-child { color: var(--tenue); }
+#refFicha td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--acento); padding-left: 8px; }      /* sin "nowrap": un valor largo sacaba toda la columna fuera de la ficha */
 #refFicha .grupo { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
 #refFicha .grupo button { min-height: 32px; padding: 4px 9px; font-size: 13px; border-radius: 8px; }
 #refFicha label { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--tenue); }
@@ -378,7 +379,7 @@ export async function iniciaReferencias(v) {
       if (!o.isMesh) return; if (!o.userData.mat0) o.userData.mat0 = o.material;
       const m0 = o.userData.mat0; o.visible = modo !== "lineas";
       if (modo === "solido") { o.material = m0; o.renderOrder = 0; }
-      else { const k = m0.uuid + modo; if (!mats.has(k)) { const m = m0.clone(); m.transparent = true; m.depthWrite = false; m.depthTest = false; m.opacity = modo === "cristal" ? 0.38 : 0.92; mats.set(k, m); } o.material = mats.get(k); o.renderOrder = 40; }
+      else { const k = m0.uuid + modo; if (!mats.has(k)) { const m = m0.clone(); m.transparent = true; m.depthWrite = false; m.depthTest = false; m.opacity = modo === "cristal" ? 0.38 : 0.55; mats.set(k, m); } o.material = mats.get(k); o.renderOrder = 40; }
     });
     if (modo === "lineas") {
       const mallas = []; g.traverse((o) => { if (o.isMesh && (!c.def.esCoche || o.userData.silueta || o.geometry.type === "CylinderGeometry")) mallas.push(o); }); c.lineas = [];
@@ -618,7 +619,7 @@ export async function iniciaReferencias(v) {
   function circulo(cx, cz, r, raya, color = "#ffb224") { const p = []; for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2; p.push(V3(cx + Math.cos(a) * r, 0.012, cz + Math.sin(a) * r)); } const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(p), linea(color, raya)); l.computeLineDistances(); l.renderOrder = 65; man.add(l); }
   function rotulo(x, y, z, texto) { const e = Object.assign(document.createElement("div"), { className: "refEtq cota", textContent: texto }); etqs.appendChild(e); etqMan.push({ e, p: V3(x, y, z) }); }
   function quitaManiobra() {
-    maniobra = null; alcanceMan = 0; if (puedeManiobrar) v.mueve(0, 0, 0);
+    maniobra = null; alcanceMan = 0; if (puedeManiobrar) v.mueve(0, 0, 0); if (v.amplia) v.amplia(0);
     while (man.children.length) { const o = man.children[0]; man.remove(o); o.traverse((q) => { if (q.geometry) q.geometry.dispose(); }); }
     for (const q of etqMan) q.e.remove(); etqMan.length = 0; med.visible = conMedidas; pide(); pintaBotonesMan();
   }
@@ -630,7 +631,7 @@ export async function iniciaReferencias(v) {
       circulo(xtM, RrM, Rext, 0.18); circulo(xtM, RrM, Math.max(0.2, RrM - OBJ.ancho / 2), 0.08, "#aeb6bd");
       if (FM.giroParedes) circulo(xtM, RrM, FM.giroParedes / 2, 0.05, "#aeb6bd");
       rotulo(xtM, 0.02, RrM + Rext, "Diámetro de giro " + num(FM.giro, 1) + " m"); rotulo(xtM, 0.02, RrM, "Ruedas a tope: " + Math.round(dentro) + "° la de dentro, " + Math.round(fuera) + "° la de fuera");
-      alcanceMan = Math.hypot(xtM, RrM) + Rext;
+      alcanceMan = Math.hypot(xtM, RrM) + Rext; if (v.amplia) v.amplia(alcanceMan);             // deja mirar al centro de la maniobra, no solo al coche
       maniobra = { t0: performance.now(), dur: 14000, paso: (u) => { const a = suave(u) * Math.PI * 2; poseEje(xtM + RrM * Math.sin(a), RrM - RrM * Math.cos(a), a); } };
     } else {
       // Aparcar en línea, con el bordillo a la derecha: el coche sale del hueco y vuelve a entrar marcha atrás con dos giros a tope.
@@ -641,7 +642,7 @@ export async function iniciaReferencias(v) {
       const pts = []; for (let i = 0; i <= 40; i++) { const u = i / 40, fi = (u < 0.5 ? 2 * u : 2 - 2 * u) * alfa; pts.push(u < 0.5 ? V3(xtM + Ln - RrM * Math.sin(fi), 0.012, -d + RrM - RrM * Math.cos(fi)) : V3(xtM + RrM * Math.sin(fi), 0.012, -RrM + RrM * Math.cos(fi))); }
       const tr = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), linea("#ffb224", 0.12)); tr.computeLineDistances(); tr.renderOrder = 65; man.add(tr);
       rotulo(0, 0.02, zb + 0.9, "Hueco de " + num(L + 2 * hueco) + " m: el coche y " + cm(2 * hueco) + " más"); rotulo(xtM + Ln / 2, 0.02, -d - 0.5, "Marcha atrás: dos giros a tope de " + Math.round(alfa * 180 / Math.PI) + "°");
-      alcanceMan = Math.hypot(L / 2 + hueco + del.largo, d + 1.5);
+      alcanceMan = Math.hypot(L / 2 + hueco + del.largo, d + 1.5); if (v.amplia) v.amplia(alcanceMan);
       const entra = (u) => { const fi = (u < 0.5 ? 2 * u : 2 - 2 * u) * alfa; if (u < 0.5) poseEje(xtM + Ln - RrM * Math.sin(fi), -d + RrM - RrM * Math.cos(fi), -fi); else poseEje(xtM + RrM * Math.sin(fi), -RrM + RrM * Math.cos(fi), -fi); };
       maniobra = { t0: performance.now(), dur: 17000, paso: (u) => { if (u < 0.36) entra(1 - suave(u / 0.36)); else if (u < 0.46) entra(0); else entra(suave((u - 0.46) / 0.54)); } };     // sale, espera y vuelve a entrar
     }

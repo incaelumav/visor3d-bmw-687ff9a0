@@ -262,6 +262,7 @@ function sueloDeEstudio() {
   luz.addColorStop(0, "#565d64"); luz.addColorStop(0.45, "#30363b"); luz.addColorStop(1, "#1b1f23");
   g.fillStyle = luz; g.fillRect(0, 0, N, N);
   const k = N / lado;
+  const cvSin = document.createElement("canvas"); cvSin.width = cvSin.height = N; cvSin.getContext("2d").drawImage(cv, 0, 0);     // el mismo suelo sin la sombra, para cuando el coche se mueve (maniobras)
   g.save(); g.translate(N / 2, N / 2); g.scale((MODELO.largo * 0.56) * k, (MODELO.ancho * 0.62) * k);
   const sombra = g.createRadialGradient(0, 0, 0, 0, 0, 1);
   sombra.addColorStop(0, "rgba(0,0,0,0.85)"); sombra.addColorStop(0.7, "rgba(0,0,0,0.55)"); sombra.addColorStop(1, "rgba(0,0,0,0)");
@@ -270,6 +271,7 @@ function sueloDeEstudio() {
   const malla = new THREE.Mesh(new THREE.PlaneGeometry(lado, lado), new THREE.MeshBasicMaterial({ map: tex }));
   malla.rotation.x = -Math.PI / 2;
   malla.position.y = 0.012;
+  const texSin = new THREE.CanvasTexture(cvSin); texSin.colorSpace = THREE.SRGBColorSpace; malla.userData.con = tex; malla.userData.sin = texSin;
   escena.add(malla);
   return malla;
 }
@@ -1095,14 +1097,21 @@ import("./fotos.js").then((m) => m.iniciaFotos({ THREE, escena, camara, mandos, 
 let refs = null;
 // Para las maniobras el coche tiene que poder moverse: sus dos versiones (ligera y densa) cuelgan de un grupo que se desplaza y gira.
 const movil = new THREE.Group(); escena.add(movil); movil.add(grupos.solo, grupos.detalle);
+movil.add(sombra);                                    // la sombra va con el coche
+let sombraPrestada = false;
 function mueveCoche(x, z, giro) {                     // en metros y radianes, respecto a su sitio
   movil.position.set(x * 0.9, 0, z * 0.9); movil.rotation.y = giro;
-  document.body.classList.toggle("maniobra", !!(x || z || giro)); pide();
+  const m = !!(x || z || giro); document.body.classList.toggle("maniobra", m);
+  // En el estudio la sombra está pintada en el suelo: mientras el coche se mueve se cambia por una que va debajo de él.
+  if (m && !sombraPrestada && suelo.visible && !sombra.visible) { sombraPrestada = true; suelo.material.map = suelo.userData.sin; sombra.visible = true; }
+  else if (!m && sombraPrestada) { sombraPrestada = false; suelo.material.map = suelo.userData.con; sombra.visible = false; }
+  pide();
 }
 import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, camara, mandos, lienzo, pide, MOVIL, metro: 0.9, botones: document.getElementById("vistas"),
   libre: () => !caminando && !anim, enZona: () => !!zona, mueve: mueveCoche,
+  amplia: (r) => { if (!zona) cajaActiva = r ? CAJA.clone().expandByVector(new THREE.Vector3(r * 0.9, 0, r * 0.9)) : CAJA; },     // durante una maniobra el punto que se mira puede salir del coche
   objeto: { nombre: "BMW Serie 3 (E90, 2005-2008)", tipo: "coche", largo: 4.52, ancho: 1.817, alto: 1.421,
-    ficha: { largo: 4.52, ancho: 1.817, anchoEspejos: 2.013, alto: 1.421, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, libre: 0.142, maletero: 460, giro: 11.0, giroMedido: "10,45 m a izquierdas y 10,75 m a derechas", ruedaDentro: 41.1, ruedaFuera: 33.3, volante: 2.9, frenada: "36 m (medida en un 318d)", rueda: 0.632, neumatico: "205/55 R16",
+    ficha: { largo: 4.52, ancho: 1.817, anchoEspejos: 2.013, alto: 1.421, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, libre: 0.142, maletero: 460, giro: 11.0, giroMedido: "10,45 m izq. / 10,75 m der.", ruedaDentro: 41.1, ruedaFuera: 33.3, volante: 2.9, frenada: "36 m", rueda: 0.632, neumatico: "205/55 R16",
       altoCapo: 0.85, sueloMaletero: 0.5, fondoMaletero: 1.0, altoMaletero: 0.5, repuesto: { hay: false, texto: "no lleva. De serie monta neumáticos que ruedan pinchados (runflat)." },
       nota: "Medidas de la ficha del E90 berlina; el 3D está puesto a esa escala. Diámetro de giro de catálogo (no dice si entre bordillos o entre paredes); ángulos de rueda del manual de formación de BMW; giro y frenada medidos por el club alemán ADAC en un 318d de 2008." } }
 })).then((r) => { refs = r; window.__visor.refs = r; }).catch((err) => console.warn("Sin referencias de tamaño:", err));
