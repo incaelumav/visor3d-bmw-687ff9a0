@@ -1,0 +1,230 @@
+// enlace_visor.js — lado de la pantalla grande del "mando desde el móvil".
+// Se añade al visor con una sola línea:
+//   import("../mando/enlace_visor.js").then((m) => m.iniciaMando(window.__visor));
+// Pone el botón "Móvil" junto a los demás. Al pulsarlo sale una ventanita con un código QR: el móvil lo lee, abre la página
+// del mando (mando.html) y se enlaza con este visor. A partir de ahí hace en el visor lo que el mando pide, usando solo lo que
+// la página ya enseña en window.__visor (camara, mandos y refs), y le cuenta al mando lo que hay en la escena cuando cambia.
+// No toca referencias.js: mira unas veces por segundo si algo ha cambiado.
+//
+// Del mando al visor:                                         Del visor al mando:
+//   { t:"hola", v }                                           { t:"cat", v, l:[{id,cat,nombre,medida}] }   catálogo, al enlazar
+//   { t:"cam", n, az, pol, r }    vista: giro, altura, zoom   { t:"estado", obj, frente, lim, pose, puede, man, sel, cosas:[…] … }
+//   { t:"vista", eje:"F|T|D|I|A" }                            { t:"cam", az, pol, r }
+//   { t:"pon", id }               añadir del catálogo         { t:"pose", x, z, g }      el objeto del visor, mientras se mueve
+//   { t:"quita", k }                                          { t:"foto", url, margen }  el objeto visto desde arriba, en pequeño
+//   { t:"elige", k }                                          { t:"pong", n }
+//   { t:"mueve", n, l:[[k,x,z,g],…] }   metros y radianes
+//   { t:"gira", k, d }            gira lo elegido (el grupo entero si va en grupo)
+//   { t:"coche", n, x, z, g } | { t:"coche", casa:1 }   mueve el objeto del visor (si es un coche) o lo devuelve a su sitio
+//   { t:"maniobra", tipo:"giro"|"linea"|"calle"|"" }
+//   { t:"aparca", tipo:"bateria"|"linea"|"espiga"|"garaje"|"" }
+//   { t:"cuad", si }  { t:"medidas", si }  { t:"demo", si }
+//   { t:"ping", n }
+// El visor comprueba cada orden antes de hacerle caso; lo que no está en esta lista no hace nada.
+import { abreCanal, nuevaSala, limpiaSala, salaBonita, cargaGuion, VERSION } from "./canal.js";
+
+// La página del mando que abre el móvil. Siempre la de la web pública, también cuando el visor se ve en localhost
+// (el móvil no puede entrar en "localhost" del ordenador). Con ?mandolocal en la dirección del visor se usa la de al lado, para probar en dos pestañas.
+const WEB_MANDO = "https://incaelumav.github.io/visor3d-bmw-687ff9a0/mando/mando.html";
+const QR_URL = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
+const QR_SRI = "sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k";
+const GUARDA = "visor3d-mando-sala";
+
+const ESTILO = `
+#mandoBoton .punto { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 7px; vertical-align: middle; background: rgba(154, 167, 177, 0.5); }
+#mandoBoton[data-fase="esperando"] .punto { background: var(--acento, #ffb224); }
+#mandoBoton[data-fase="enlazado"] .punto { background: #3fd6d0; }
+#mandoBoton[data-fase="error"] .punto { background: #ff8a80; }
+#mandoVentana { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); z-index: 14; width: 236px; box-sizing: border-box; padding: 8px 12px 12px; border: 1px solid var(--linea, rgba(214, 222, 228, 0.22)); border-radius: 12px; background: rgba(20, 23, 26, 0.95); color: var(--texto, #e9eef2); font: 13px/1.35 var(--cuerpo, system-ui, sans-serif); }
+#mandoVentana[hidden] { display: none; }
+#mandoVentana .cab { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#mandoVentana h2 { font: 500 14px var(--cuerpo, system-ui, sans-serif); color: var(--tenue, #9aa7b1); margin: 0; }
+#mandoVentana .cab button { width: 22px; height: 22px; min-height: 0; padding: 0; border: none; background: none; color: rgba(232, 237, 242, 0.45); font-size: 12px; line-height: 22px; border-radius: 6px; }
+#mandoVentana .cab button:hover { color: var(--acento, #ffb224); background: rgba(255, 255, 255, 0.08); }
+#mandoVentana canvas { display: block; width: 210px; height: 210px; margin: 0 auto 8px; border-radius: 8px; background: #fff; image-rendering: pixelated; }
+#mandoVentana p { margin: 0 0 6px; }
+#mandoVentana .codigo { font: 600 15px ui-monospace, Consolas, monospace; letter-spacing: 0.06em; color: var(--texto, #e9eef2); user-select: all; }
+#mandoVentana a { color: var(--tenue, #9aa7b1); font-size: 11px; word-break: break-all; text-decoration: none; }
+#mandoVentana a:hover { color: var(--acento, #ffb224); }
+#mandoVentana .estado { color: var(--tenue, #9aa7b1); }
+#mandoVentana .estado.si { color: #3fd6d0; }
+#mandoVentana .pie { display: flex; gap: 6px; margin-top: 8px; }
+#mandoVentana .pie button { flex: 1; min-height: 28px; padding: 3px 6px; font-size: 12px; border-radius: 8px; }
+body.caminando #mandoVentana { display: none; }
+@media (max-height: 620px) { #mandoVentana { top: 8px; } }
+`;
+
+export function iniciaMando(v, opciones = {}) {
+  if (window.__mandoVisor) return window.__mandoVisor;               // una sola vez por página
+  if (!v || !v.camara || !v.mandos) { console.warn("Mando: el visor todavía no está listo (falta window.__visor)"); return null; }
+  const { camara, mandos } = v, R = () => v.refs || null;            // las referencias cargan después: se miran cada vez
+  const P = new URLSearchParams(location.search), local = P.has("mandolocal"), via = P.get("mandolocal") === "bc" ? "bc" : "peer";
+  const num = (x) => typeof x === "number" && isFinite(x), r3 = (x) => Math.round(x * 1000) / 1000, entre = (x, a, b) => Math.max(a, Math.min(b, x));
+  const FR = ((v.MODELO && v.MODELO.frente) ?? 90) * Math.PI / 180;  // hacia dónde mira el frente del objeto
+  const enDemo = () => !!(v.demo && v.demo.vivo && v.demo.vivo());
+  const libre = () => !(v.caminar && v.caminar.esta && v.caminar.esta()) && !enDemo();
+  const pulsado = (id) => { const b = document.getElementById(id); return b && b.getAttribute("aria-pressed") === "true" ? 1 : 0; };
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: ESTILO }));
+
+  // ---------- Cámara: giro (az), altura (pol) y distancia (r) alrededor del punto que se mira ----------
+  const esf = () => { const d = camara.position.clone().sub(mandos.target), r = d.length() || 1; return { r, az: Math.atan2(d.x, d.z), pol: Math.acos(entre(d.y / r, -1, 1)) }; };
+  function ponEsf(r, az, pol) {
+    pol = entre(pol, mandos.minPolarAngle, mandos.maxPolarAngle); r = entre(r, mandos.minDistance, mandos.maxDistance);
+    const s = Math.sin(pol); camara.position.set(mandos.target.x + r * s * Math.sin(az), mandos.target.y + r * Math.cos(pol), mandos.target.z + r * s * Math.cos(az));
+    mandos.update();                                                 // el visor ya vuelve a pintar cuando los mandos avisan de un cambio
+  }
+  const paraGiroSolo = () => { if (mandos.autoRotate) { mandos.autoRotate = false; const b = document.getElementById("giro"); if (b) b.setAttribute("aria-pressed", "false"); } };
+  let vuelo = 0;
+  function vuela(eje) {                                              // lleva la vista a un eje con un giro suave (igual que la bola del visor)
+    const fX = Math.sin(FR), fZ = Math.cos(FR), E = { F: [fX, 0, fZ], T: [-fX, 0, -fZ], D: [-fZ, 0, fX], I: [fZ, 0, -fX], A: [0, 1, 0] }[eje]; if (!E) return;
+    const a = esf(), arriba = !!E[1]; if (arriba) mandos.minPolarAngle = Math.min(mandos.minPolarAngle, 0.02);
+    const az1 = arriba ? a.az : Math.atan2(E[0], E[2]), pol1 = arriba ? 0.02 : 1.42; let da = az1 - a.az; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    const t0 = performance.now(), id = ++vuelo;
+    const paso = () => { if (id !== vuelo) return; const u = Math.min(1, (performance.now() - t0) / 520), k = u * u * (3 - 2 * u); ponEsf(a.r, a.az + da * k, a.pol + (pol1 - a.pol) * k); if (u < 1) setTimeout(paso, 16); };
+    paso();
+  }
+
+  // ---------- Lo que hay en la escena, contado en pequeño ----------
+  const metro = () => { const r = R(); return (r && r.raiz && r.raiz.scale.x) || 1; };      // unidades del modelo por metro
+  const puedeMover = () => { const r = R(); return !!(r && typeof r.colocaCoche === "function" && document.getElementById("refManiobras")); };   // el botón "Maniobras" solo existe si el objeto es un coche que puede moverse
+  function objeto() {
+    const o = opciones.objeto || {}, m = v.MODELO || {}, k = metro(), h1 = document.querySelector("h1");
+    const largo = o.largo || (m.largo ? m.largo / k : 1.2), ancho = o.ancho || (m.ancho ? m.ancho / k : 0.6);
+    return { nombre: o.nombre || (h1 && h1.textContent.trim()) || "Objeto", largo: r3(largo), ancho: r3(ancho), coche: largo > 2.5 ? 1 : 0 };
+  }
+  function pose() {                                                  // dónde está el objeto del visor (lo mueven las maniobras): se lee del grupo que lo lleva
+    const g = v.grupos && v.grupos.solo && v.grupos.solo.parent; if (!g || g.isScene || !g.parent) return { x: 0, z: 0, g: 0 };
+    const k = metro(); return { x: r3(g.position.x / k), z: r3(g.position.z / k), g: r3(g.rotation.y) };
+  }
+  const cosas = () => { const r = R(); return r && Array.isArray(r.cosas) ? r.cosas : []; };
+  const cosa = (k) => cosas().find((c) => c.n === k);
+  const ficha = (c) => ({ k: c.n, id: c.def.id, nom: c.def.nombre, x: r3(c.x), z: r3(c.z), g: r3(c.giro),
+    caja: [r3(c.caja.min.x), r3(c.caja.min.z), r3(c.caja.max.x), r3(c.caja.max.z)],
+    forma: c.def.esCoche || c.def.vehiculo ? "coche" : c.def.forma === "persona" ? "redonda" : c.def.suelo ? "suelo" : "caja",
+    color: (c.gid ? c.gcolor : c.marca) || null, gid: c.gid || 0, gnom: c.gid ? c.gnom || "" : "", oc: c.oculta ? 1 : 0, fija: c.fija ? 1 : 0, esc: c.deEscena ? 1 : 0 });
+  let manTipo = "", aparTipo = "";
+  function foto() {
+    const r = R(), l = cosas(), hay = !!(r && r.duraManiobra && r.duraManiobra() > 0), viva = !!(r && r.maniobrando && r.maniobrando()), mov = puedeMover();
+    if (!hay) manTipo = ""; const apar = l.some((c) => c.gnom === "Aparcamiento"); if (!apar) aparTipo = "";
+    let sel = []; try { sel = r && r.seleccion ? r.seleccion().map((c) => c.n) : []; } catch (err) { /* sin selección */ }
+    return { t: "estado", obj: objeto(), frente: r3(FR), pose: pose(), sel,
+      lim: { polMin: r3(mandos.minPolarAngle), polMax: r3(mandos.maxPolarAngle), rMin: r3(mandos.minDistance), rMax: r3(mandos.maxDistance) },
+      puede: { refs: r ? 1 : 0, mover: mov ? 1 : 0, maniobras: mov && r.maniobra ? 1 : 0, aparcar: mov && r.aparcamiento ? 1 : 0, cuad: r && r.ponCuadricula ? 1 : 0, medidas: r && r.medidas ? 1 : 0, demo: v.demo && v.demo.arranca ? 1 : 0 },
+      man: { hay: hay ? 1 : 0, viva: viva ? 1 : 0, tipo: manTipo }, apar: apar ? aparTipo || "si" : "", cuad: pulsado("refCuadricula"), med: pulsado("refMedidas"), demo: enDemo() ? 1 : 0, libre: libre() ? 1 : 0,
+      cosas: l.map(ficha) };
+  }
+  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
+  const camMsg = () => { const a = esf(); return { t: "cam", az: r3(a.az), pol: r3(a.pol), r: r3(a.r) }; };
+
+  // Foto del objeto visto desde arriba (cenital.png, la misma del plano del visor), reducida, para el plano del mando.
+  let fotoMsg = null, fotoPedida = false;
+  function preparaFoto() {
+    if (fotoPedida) return; fotoPedida = true; const cen = opciones.cenital === false ? null : opciones.cenital || { url: "cenital.png" }; if (!cen) return;
+    const im = new Image(); im.onload = () => {
+      try {
+        const w = Math.min(320, im.naturalWidth), h = Math.max(1, Math.round(w * im.naturalHeight / im.naturalWidth)), c = Object.assign(document.createElement("canvas"), { width: w, height: h });
+        c.getContext("2d").drawImage(im, 0, 0, w, h); const url = c.toDataURL("image/webp", 0.8);
+        if (url.length < 150000) { fotoMsg = { t: "foto", url, margen: cen.margen ?? (objeto().coche ? 0.15 : 0.08) }; if (canal && canal.enlazado()) canal.manda(fotoMsg); }
+      } catch (err) { /* sin foto: el mando dibuja la silueta */ }
+    };
+    im.src = new URL(cen.url, document.baseURI).href;
+  }
+
+  // ---------- Órdenes del mando ----------
+  let canal = null, sala = "", ultFirma = "", ultCam = "", ultPose = "", camDelMando = 0, recibidos = 0;
+  const visto = { cam: 0, mueve: 0, coche: 0 };                      // número del último mensaje atendido de cada clase: uno atrasado no pisa a uno nuevo
+  const alDia = (m) => { if (!num(m.n)) return true; if (m.n < visto[m.t]) return false; visto[m.t] = m.n; return true; };
+  const mandaEstado = () => { if (!canal) return; const f = foto(); ultFirma = firmaDe(f); ultPose = JSON.stringify(f.pose); canal.manda(f); };
+  let nCat = -1;
+  const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida })) : []; nCat = l.length; canal.manda({ t: "cat", v: VERSION, l }); };
+  function recibe(m) {
+    if (!m || typeof m.t !== "string") return; recibidos++;
+    const r = R();
+    if (m.t === "ping") { canal.manda({ t: "pong", n: m.n }, true); return; }
+    if (m.t === "hola") {
+      visto.cam = visto.mueve = visto.coche = 0;
+      mandaCat(); mandaEstado(); canal.manda(camMsg()); if (fotoMsg) canal.manda(fotoMsg); else preparaFoto(); return;
+    }
+    if (m.t === "demo") { if (v.demo) { if (m.si && !enDemo() && v.demo.arranca) v.demo.arranca(); else if (!m.si && v.demo.para) v.demo.para(); } setTimeout(mandaEstado, 60); return; }
+    if (enDemo()) return;                                            // mientras el visor se enseña solo no se le toca
+    if (m.t === "cam") { if (!libre() || !num(m.az) || !num(m.pol) || !num(m.r) || !alDia(m)) return; vuelo++; paraGiroSolo(); camDelMando = performance.now(); ponEsf(m.r, m.az, m.pol); ultCam = JSON.stringify(camMsg()); return; }
+    if (m.t === "vista") { if (libre()) { paraGiroSolo(); vuela(m.eje); } return; }
+    if (!r) return;                                                  // lo demás necesita las referencias de tamaño
+    if (m.t === "pon") { if (typeof m.id === "string" && r.CATALOGO.some((d) => d.id === m.id) && r.cosas.length < 80) r.pon(m.id); mandaEstado(); return; }
+    if (m.t === "quita") { const c = cosa(m.k); if (c) r.quita(c); mandaEstado(); return; }
+    if (m.t === "elige") { const c = cosa(m.k); if (c) r.elige(c); else if (!m.k) r.elige(null); mandaEstado(); return; }
+    if (m.t === "mueve") {
+      if (!Array.isArray(m.l) || !alDia(m)) return;
+      for (const e of m.l.slice(0, 80)) { if (!Array.isArray(e)) continue; const [k, x, z, g] = e, c = cosa(k); if (!c || c.fija || !num(x) || !num(z) || !num(g)) continue; c.x = entre(x, -60, 60); c.z = entre(z, -60, 60); c.giro = g; r.situa(c); }
+      return;                                                        // el eco le llega al mando con el siguiente "estado"; él sabe no hacerle caso a lo que está arrastrando
+    }
+    if (m.t === "gira") { const c = cosa(m.k); if (c && num(m.d) && r.giraSel) { r.elige(c); r.giraSel(entre(m.d, -Math.PI, Math.PI)); } mandaEstado(); return; }
+    if (m.t === "coche") {
+      if (!puedeMover() || (r.maniobrando && r.maniobrando())) return;
+      if (m.casa) { r.quitaManiobra(); manTipo = ""; mandaEstado(); return; }
+      if (!num(m.x) || !num(m.z) || !num(m.g) || !alDia(m)) return;
+      r.colocaCoche(entre(m.x, -30, 30), entre(m.z, -30, 30), m.g * 180 / Math.PI); return;
+    }
+    if (m.t === "maniobra") { if (!puedeMover()) return; if (["giro", "linea", "calle"].includes(m.tipo)) { r.maniobra(m.tipo); manTipo = m.tipo; } else { r.quitaManiobra(); manTipo = ""; } mandaEstado(); return; }
+    if (m.t === "aparca") { if (!puedeMover() || !r.aparcamiento) return; if (["bateria", "linea", "espiga", "garaje"].includes(m.tipo)) { r.aparcamiento(m.tipo); aparTipo = m.tipo; } else { r.aparcamiento(null); aparTipo = ""; } mandaEstado(); return; }
+    if (m.t === "cuad") { if (r.ponCuadricula) r.ponCuadricula(!!m.si); mandaEstado(); return; }
+    if (m.t === "medidas") { if (r.medidas) r.medidas(!!m.si); mandaEstado(); return; }
+  }
+  // Lo que cambia en la pantalla grande (alguien mueve algo con el ratón, gira la vista, una maniobra mueve el coche...) se le cuenta al mando.
+  setInterval(() => {
+    if (!canal || !canal.enlazado()) return; const r = R(); if (nCat >= 0 && r && r.CATALOGO && r.CATALOGO.length !== nCat) mandaCat();      // las referencias han cargado después del saludo
+    const f = foto(), firma = firmaDe(f); if (firma !== ultFirma) { ultFirma = firma; ultPose = JSON.stringify(f.pose); canal.manda(f); }
+  }, 150);
+  setInterval(() => {
+    if (!canal || !canal.enlazado()) return;
+    const p = pose(), fp = JSON.stringify(p); if (fp !== ultPose) { ultPose = fp; canal.manda({ t: "pose", x: p.x, z: p.z, g: p.g }, true); }
+    if (performance.now() - camDelMando < 300) return;
+    const c = camMsg(), firma = JSON.stringify(c); if (firma !== ultCam) { ultCam = firma; canal.manda(c, true); }
+  }, 50);
+
+  // ---------- Botón "Móvil" y ventanita con el QR ----------
+  const el = (tag, props, ...hijos) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...hijos); return e; };
+  const boton = el("button", { type: "button", id: "mandoBoton", title: "Manejar el visor desde el móvil" }, "Móvil", el("span", { className: "punto" })); boton.setAttribute("aria-pressed", "false");
+  (document.getElementById("vistas") || document.body).append(boton);
+  if (v.MOVIL && Math.min(innerWidth, innerHeight) < 600 && !local) boton.hidden = true;      // viendo el visor en un teléfono no tiene sentido manejarlo desde otro
+  const qr = el("canvas", { width: 10, height: 10 }), pCodigo = el("p", { className: "codigo" }), enlace = el("a", { target: "_blank", rel: "noopener" }), pEstado = el("p", { className: "estado" });
+  const bNuevo = el("button", { type: "button", textContent: "Código nuevo", title: "Cambia el código: el móvil que estuviera enlazado deja de mandar" }), bFuera = el("button", { type: "button", textContent: "Desconectar" });
+  const ventana = el("div", { id: "mandoVentana", hidden: true },
+    el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
+    qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
+  document.body.appendChild(ventana);
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "");
+  async function pintaQR() {
+    const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
+    try {
+      await cargaGuion(QR_URL, QR_SRI); const q = window.qrcode(0, "M"); q.addData(url); q.make();
+      const n = q.getModuleCount(), k = 6, mg = 4, g = qr.getContext("2d"); qr.width = qr.height = (n + 2 * mg) * k; g.fillStyle = "#fff"; g.fillRect(0, 0, qr.width, qr.height); g.fillStyle = "#000";
+      for (let f = 0; f < n; f++) for (let c = 0; c < n; c++) if (q.isDark(f, c)) g.fillRect((c + mg) * k, (f + mg) * k, k, k);
+      qr.hidden = false;
+    } catch (err) { qr.hidden = true; console.warn("Mando: no se pudo dibujar el QR", err); }      // sin QR queda la dirección escrita
+  }
+  let fase = "", cierraSolo = 0;
+  function alEstado(texto, si, f) {
+    const antes = fase; fase = f; boton.dataset.fase = si ? "enlazado" : f === "error" || f === "ocupada" ? "error" : "esperando";
+    pEstado.textContent = si ? "Móvil conectado" : f === "cortado" ? "Sin enlace: esperando al móvil…" : texto; pEstado.classList.toggle("si", si);
+    boton.title = si ? "Móvil conectado" : "Manejar el visor desde el móvil (sin enlace)";
+    const r = R(), avisa = (t) => { if (r && r.pista && !enDemo()) r.pista(t); };
+    if (si && antes !== "enlazado") { avisa("Móvil conectado: ya puedes manejar el visor desde el teléfono."); clearTimeout(cierraSolo); cierraSolo = setTimeout(() => { if (canal && canal.enlazado()) abre(false); }, 1500); }
+    if (!si && antes === "enlazado") avisa("Móvil sin enlace. Se volverá a conectar solo.");
+    if (f === "ocupada") setTimeout(() => arranca(nuevaSala()), 0);  // otra pestaña tiene esta sala: se inventa otra
+  }
+  function para() { if (canal) canal.cierra(); canal = null; fase = ""; delete boton.dataset.fase; boton.title = "Manejar el visor desde el móvil"; }
+  function arranca(s) {
+    para(); sala = limpiaSala(s) || nuevaSala(); try { sessionStorage.setItem(GUARDA, sala); } catch (err) { /* sin almacén: la sala dura hasta recargar */ }
+    canal = abreCanal({ sala, papel: "visor", via, estado: alEstado, recibe }); pintaQR();
+  }
+  function abre(si) { ventana.hidden = !si; boton.setAttribute("aria-pressed", String(si)); if (si && !canal) arranca(nuevaSala()); }
+  boton.addEventListener("click", () => abre(ventana.hidden));
+  bNuevo.addEventListener("click", () => arranca(nuevaSala()));
+  bFuera.addEventListener("click", () => { para(); sala = ""; try { sessionStorage.removeItem(GUARDA); } catch (err) { /* nada */ } abre(false); });
+  // Si esta pestaña ya tenía una sala (se ha recargado el visor, o se ha pasado del coche al flycase), se vuelve a abrir sola: el móvil se reengancha sin leer otro QR.
+  try { const s = limpiaSala(sessionStorage.getItem(GUARDA)); if (s.length >= 8) arranca(s); } catch (err) { /* sin almacén */ }
+
+  window.__mandoVisor = { abre, arranca, para, sala: () => sala, direccion, canal: () => canal, esf, foto, recibidos: () => recibidos, via, local };
+  return window.__mandoVisor;
+}

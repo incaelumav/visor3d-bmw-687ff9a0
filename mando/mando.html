@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1f23">
+<meta name="robots" content="noindex">
+<title>Mando del visor 3D</title>
+<style>
+:root { --fondo: #1b1f23; --panel: #23282d; --linea: rgba(214, 222, 228, 0.22); --texto: #e9eef2; --tenue: #9aa7b1; --acento: #ffb224; --agua: #3fd6d0; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+body { height: 100dvh; display: grid; grid-template: "cab" auto "plano" minmax(0, 1fr) "abajo" auto / minmax(0, 1fr); }
+[hidden] { display: none !important; }
+header { grid-area: cab; display: flex; align-items: center; gap: 10px; padding: max(8px, env(safe-area-inset-top)) 14px 8px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+#nombre { flex: 1; min-width: 0; font-size: 13px; color: var(--tenue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button { font: 500 15px system-ui, sans-serif; color: var(--texto); background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 8px 10px; min-height: 46px; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button:disabled { opacity: 0.4; }
+button:active:not(:disabled) { background: #2d343a; }
+button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); }
+#estado { min-height: 30px; font-size: 13px; color: var(--tenue); border-radius: 999px; padding: 4px 11px; white-space: nowrap; max-width: 62vw; overflow: hidden; text-overflow: ellipsis; }
+#estado.si { color: var(--agua); border-color: var(--agua); }
+#plano { grid-area: plano; position: relative; min-height: 0; border-top: 1px solid var(--linea); border-bottom: 1px solid var(--linea); overflow: hidden; }
+#plano canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#elegida { position: absolute; left: 10px; right: 96px; top: 8px; font-size: 13px; color: var(--tenue); pointer-events: none; }
+#bEncuadra { position: absolute; right: 8px; top: 6px; min-height: 30px; padding: 3px 10px; font-size: 13px; border-radius: 999px; background: rgba(35, 40, 45, 0.9); }
+#aviso { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(27, 31, 35, 0.86); font-size: 16px; line-height: 1.4; }
+#aviso p { margin: 0; max-width: 30ch; }
+#aviso small { color: var(--tenue); font-size: 13px; }
+#abajo { grid-area: abajo; display: flex; gap: 12px; padding: 10px 14px max(12px, env(safe-area-inset-bottom)); align-items: stretch; }
+#bolaCaja { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#bola { width: 150px; height: 150px; touch-action: none; }
+#zoom { width: 150px; height: 28px; margin: 0; accent-color: var(--acento); }
+#bGrande { position: absolute; right: -6px; top: -6px; width: 30px; height: 30px; min-height: 0; padding: 0; border: none; background: none; color: var(--tenue); font-size: 17px; line-height: 30px; }
+small { color: var(--tenue); font-size: 12px; }
+#botones { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+#botones .ancho { grid-column: 1 / -1; }
+#botones button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.sinEnlace #abajo { opacity: 0.45; pointer-events: none; }
+/* La bola a lo grande: todo el móvil como un panel táctil para la vista */
+body.bolaGrande { grid-template: "cab" auto "abajo" minmax(0, 1fr) / minmax(0, 1fr); }
+body.bolaGrande #plano, body.bolaGrande #botones { display: none; }
+body.bolaGrande #abajo { justify-content: center; align-items: center; }
+body.bolaGrande #bola, body.bolaGrande #zoom { width: min(88vw, 58vh); }
+body.bolaGrande #bola { height: min(88vw, 58vh); }
+body.bolaGrande #bGrande { right: 0; top: 0; width: 40px; height: 40px; font-size: 22px; line-height: 40px; }
+/* Hojas que suben desde abajo: catálogo, escenas y datos del enlace */
+#hoja { position: fixed; inset: 0; z-index: 5; background: rgba(10, 12, 14, 0.6); display: flex; align-items: flex-end; }
+#hojaDentro { width: 100%; max-height: 78%; display: flex; flex-direction: column; background: var(--panel); border-radius: 16px 16px 0 0; padding: 0 14px max(16px, env(safe-area-inset-bottom)); }
+#hojaCab { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; }
+#hojaCab h2 { flex: 1; font-size: 16px; font-weight: 600; margin: 0; }
+#hojaCab button { min-height: 34px; width: 38px; padding: 0; border: none; background: none; color: var(--tenue); font-size: 16px; }
+#hojaChips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+#hojaChips::-webkit-scrollbar { display: none; }
+#hojaChips button { flex: none; min-height: 34px; padding: 4px 12px; font-size: 13px; border-radius: 999px; }
+#hojaCuerpo { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-bottom: 6px; }
+#hojaCuerpo h3 { font-size: 13px; color: var(--tenue); font-weight: 500; margin: 12px 0 6px; }
+#hojaCuerpo h3:first-child { margin-top: 2px; }
+#hojaCuerpo .fila { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#hojaCuerpo .fila button { font-size: 14px; text-align: left; line-height: 1.2; }
+#hojaCuerpo .fila button small { display: block; margin-top: 2px; }
+#hojaCuerpo p { margin: 4px 0 8px; font-size: 14px; line-height: 1.4; color: var(--tenue); -webkit-user-select: text; user-select: text; }
+#hojaCuerpo p b { color: var(--texto); font-weight: 600; }
+/* Pantalla para escribir el código a mano (cuando la página se abre sin leer el QR) */
+#entrada { position: fixed; inset: 0; z-index: 6; background: var(--fondo); display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 24px; }
+#entrada h2 { margin: 0; font-size: 20px; }
+#entrada p { margin: 0; color: var(--tenue); font-size: 15px; line-height: 1.45; }
+#entrada input { font: 600 20px ui-monospace, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--texto); background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 12px; width: 100%; -webkit-user-select: text; user-select: text; }
+#entrada input:focus { outline: 2px solid var(--acento); outline-offset: 1px; }
+@media (orientation: landscape) and (max-height: 520px) {
+  /* móvil tumbado: el plano a la izquierda y los mandos a la derecha */
+  body { grid-template: "cab cab" auto "plano abajo" minmax(0, 1fr) / minmax(0, 1fr) 366px; }
+  header { padding-top: 6px; padding-bottom: 6px; }
+  #plano { border-bottom: none; border-right: 1px solid var(--linea); }
+  #abajo { align-items: center; padding: 8px 12px; }
+  #bola { width: 132px; height: 132px; } #zoom { width: 132px; }
+  button { min-height: 40px; }
+  #botones button { font-size: 14px; padding: 6px 8px; }
+  body.bolaGrande { grid-template: "cab" auto "abajo" minmax(0, 1fr) / minmax(0, 1fr); }
+  body.bolaGrande #bolaCaja { flex-direction: row; gap: 16px; }
+  body.bolaGrande #bola { width: min(70vh, 60vw); height: min(70vh, 60vw); } body.bolaGrande #zoom { width: 30vw; }
+}
+</style>
+</head>
+<body class="sinEnlace">
+<header><h1>Mando</h1><span id="nombre"></span><button type="button" id="estado">Buscando la pantalla…</button></header>
+<div id="plano">
+  <canvas id="lz"></canvas>
+  <div id="elegida"></div>
+  <button type="button" id="bEncuadra" hidden>Encuadrar</button>
+  <div id="aviso"><p id="avisoTexto">Buscando la pantalla…</p><small id="avisoMas"></small><button type="button" id="bRetoma" hidden>Tomar el mando</button></div>
+</div>
+<div id="abajo">
+  <div id="bolaCaja">
+    <canvas id="bola" aria-label="Bola de vista: arrastra para girar la vista de la pantalla grande"></canvas>
+    <button type="button" id="bGrande" aria-label="Bola grande" title="Bola grande">⤢</button>
+    <input id="zoom" type="range" min="0" max="1000" value="500" aria-label="Acercar o alejar la vista">
+    <small>cerca ← vista → lejos</small>
+  </div>
+  <div id="botones">
+    <button type="button" id="bAnade">＋ Añadir</button><button type="button" id="bEscenas">Escenas</button>
+    <button type="button" id="bIzq" disabled>⟲ Girar</button><button type="button" id="bDer" disabled>Girar ⟳</button>
+    <button type="button" id="bQuita" class="ancho" disabled>Quitar</button>
+  </div>
+</div>
+<div id="hoja" hidden><div id="hojaDentro"><div id="hojaCab"><h2 id="hojaTitulo"></h2><button type="button" id="hojaCierra" aria-label="Cerrar">✕</button></div><div id="hojaChips"></div><div id="hojaCuerpo"></div></div></div>
+<div id="entrada" hidden>
+  <h2>Enlazar con la pantalla</h2>
+  <p>En el visor del ordenador pulsa el botón <b>Móvil</b> y lee el código QR con la cámara de este teléfono.</p>
+  <p>Si no puedes leerlo, escribe aquí las letras que salen debajo del QR:</p>
+  <input id="codigo" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN" maxlength="20" aria-label="Código de la pantalla">
+  <button type="button" id="bEntra">Conectar</button>
+</div>
+<script type="module" src="mando.js"></script>
+</body>
+</html>

@@ -1193,6 +1193,8 @@ import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, cama
 
 // "Demostración": el visor se enseña solo siguiendo un guion (demo.js). Con ?demo en la dirección empieza sin tocar nada.
 import("./demo.js").then((m) => { window.__visor.demo = m.iniciaDemo({ THREE, camara, mandos, lienzo, pide, botones: document.getElementById("vistas"), metro: 0.9, objeto: { tipo: "coche", largo: 4.52, alto: 1.421 } }); }).catch((err) => console.warn("Sin demostración:", err));
+// Mando desde el móvil: botón "Móvil" con un código QR; el teléfono abre la página del mando y maneja este visor.
+import("../mando/enlace_visor.js").then((m) => m.iniciaMando(window.__visor, { objeto: { nombre: "BMW Serie 3", largo: 4.52, ancho: 1.817 } })).catch((err) => console.warn("Sin mando desde el móvil:", err));
 const reloj = new THREE.Clock();
 renderer.setAnimationLoop((ahora) => {
   const dt = Math.min(reloj.getDelta(), 0.1);
