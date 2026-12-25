@@ -29,7 +29,7 @@ const ESTILO = `
 #refPanel output { min-width: 5.5ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--acento); }
 #refPanel canvas { display: block; width: 100%; border: 1px solid var(--linea); border-radius: 8px; background: rgba(0,0,0,0.3); touch-action: none; cursor: grab; }
 #refPanel .nota { color: var(--tenue); font-size: 11.5px; margin: 6px 0 0; line-height: 1.3; }
-#refEtqs { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+#refEtqs { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .refEtq { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; font: 500 12px var(--cuerpo); color: var(--texto);
   background: rgba(20, 23, 26, 0.82); border: 1px solid var(--linea); border-radius: 6px; padding: 2px 6px; }
 .refEtq.cota { border-color: var(--acento); color: var(--acento); font-variant-numeric: tabular-nums; }
@@ -52,6 +52,12 @@ body.caminando #refPanel { display: none; }
   #refPanel { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 46%; border-radius: 14px 14px 0 0; z-index: 30; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   #refFicha { top: 92px; right: 8px; width: 206px; font-size: 12px; padding: 8px 10px; }
   .refEtq { font-size: 11px; }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  /* en el móvil de pie los botones van en una sola fila que se desliza con el dedo, como los escenarios: si no, ocupan media pantalla */
+  #vistas { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; width: 100vw; max-width: 100vw; box-sizing: border-box; align-self: center; flex: 0 0 auto; padding: 0 16px; }
+  #vistas::-webkit-scrollbar { display: none; }
+  #vistas > button { flex: 0 0 auto; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   #refPanel { left: 8px; top: 48px; bottom: 8px; width: 290px; max-height: none; }
@@ -353,7 +359,7 @@ export async function iniciaReferencias(v) {
 
   // ---------- Lo que hay en escena ----------
   const cosas = []; let elegida = null, cuenta = 0;
-  const etqs = Object.assign(document.createElement("div"), { id: "refEtqs" }); document.body.appendChild(etqs);
+  const etqs = Object.assign(document.createElement("div"), { id: "refEtqs" }); v.lienzo.after(etqs);                // justo encima del 3D y por debajo de botones y paneles: un rótulo nunca tapa un botón
   function construye(c) {
     if (c.grupo) { raiz.remove(c.grupo); c.grupo.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
     const g0 = HACE[c.def.forma](c.opt), g = new THREE.Group(); g.add(g0); g.userData = g0.userData;
@@ -587,7 +593,7 @@ export async function iniciaReferencias(v) {
     // ficha
     const filas = [["Largo", mOcm(f.largo || L)], ["Ancho", mOcm(f.ancho || W)], f.anchoEspejos && ["Ancho con retrovisores", num(f.anchoEspejos) + " m"], ["Alto", mOcm(f.alto || H)], f.batalla && ["Batalla (entre ejes)", num(f.batalla) + " m"],
       f.viaDel && ["Vía delantera / trasera", num(f.viaDel) + " / " + num(f.viaTras) + " m"], f.volDel && ["Voladizo delantero / trasero", cm(f.volDel).replace(" cm", "") + " / " + cm(L - f.volDel - f.batalla)], f.libre && ["Altura libre al suelo", cm(f.libre)],
-      f.maletero && ["Maletero", f.maletero + " litros"], f.giro && ["Giro entre bordillos", num(f.giro, 1) + " m"], f.rueda && ["Rueda (diámetro)", cm(f.rueda)], f.neumatico && ["Neumático", f.neumatico], ["Volumen que ocupa (caja)", num((f.largo || L) * (f.ancho || W) * (f.alto || H), L > 2.5 ? 1 : 2) + " m³"], ["Superficie en planta", num((f.largo || L) * (f.ancho || W), L > 2.5 ? 1 : 2) + " m²"]].filter(Boolean);
+      f.maletero && ["Maletero", f.maletero + " litros"], f.giro && ["Diámetro de giro (catálogo)", num(f.giro, 1) + " m"], f.giroMedido && ["Giro medido en prueba", f.giroMedido], f.ruedaDentro && ["Ruedas a tope", Math.round(f.ruedaDentro) + "° la de dentro, " + Math.round(f.ruedaFuera) + "° la de fuera"], f.volante && ["Volante, de tope a tope", num(f.volante, 1) + " vueltas"], f.frenada && ["Frenada de 100 a 0 km/h", f.frenada], f.rueda && ["Rueda (diámetro)", cm(f.rueda)], f.neumatico && ["Neumático", f.neumatico], ["Volumen que ocupa (caja)", num((f.largo || L) * (f.ancho || W) * (f.alto || H), L > 2.5 ? 1 : 2) + " m³"], ["Superficie en planta", num((f.largo || L) * (f.ancho || W), L > 2.5 ? 1 : 2) + " m²"]].filter(Boolean);
     const tb = el("table"); for (const [a, b] of filas) tb.append(el("tr", null, el("td", { textContent: a }), el("td", { textContent: b })));
     const ch = el("input", { type: "checkbox", checked: conCuadro }); ch.addEventListener("change", () => { conCuadro = ch.checked; cuadro.visible = conCuadro; pide(); });
     const pliega = bt(ficha.classList.contains("plegada") ? "▾" : "▴", () => { pliega.textContent = ficha.classList.toggle("plegada") ? "▾" : "▴"; }); pliega.title = "Plegar o desplegar la ficha";
@@ -620,10 +626,10 @@ export async function iniciaReferencias(v) {
   function haceManiobra(tipo) {
     quitaManiobra(); if (!puedeManiobrar) return;
     if (tipo === "giro") {
-      const Rext = FM.giro / 2, dentro = Math.atan(FM.batalla / (RrM - FM.viaDel / 2)) * 180 / Math.PI, fuera = Math.atan(FM.batalla / (RrM + FM.viaDel / 2)) * 180 / Math.PI;
+      const Rext = FM.giro / 2, dentro = FM.ruedaDentro || Math.atan(FM.batalla / (RrM - FM.viaDel / 2)) * 180 / Math.PI, fuera = FM.ruedaFuera || Math.atan(FM.batalla / (RrM + FM.viaDel / 2)) * 180 / Math.PI;   // si la ficha trae los ángulos de fábrica se usan esos
       circulo(xtM, RrM, Rext, 0.18); circulo(xtM, RrM, Math.max(0.2, RrM - OBJ.ancho / 2), 0.08, "#aeb6bd");
       if (FM.giroParedes) circulo(xtM, RrM, FM.giroParedes / 2, 0.05, "#aeb6bd");
-      rotulo(xtM, 0.02, RrM + Rext, "Giro entre bordillos " + num(FM.giro, 1) + " m"); rotulo(xtM, 0.02, RrM, "Ruedas a tope: " + Math.round(dentro) + "° la de dentro, " + Math.round(fuera) + "° la de fuera");
+      rotulo(xtM, 0.02, RrM + Rext, "Diámetro de giro " + num(FM.giro, 1) + " m"); rotulo(xtM, 0.02, RrM, "Ruedas a tope: " + Math.round(dentro) + "° la de dentro, " + Math.round(fuera) + "° la de fuera");
       alcanceMan = Math.hypot(xtM, RrM) + Rext;
       maniobra = { t0: performance.now(), dur: 14000, paso: (u) => { const a = suave(u) * Math.PI * 2; poseEje(xtM + RrM * Math.sin(a), RrM - RrM * Math.cos(a), a); } };
     } else {

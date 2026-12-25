@@ -1102,9 +1102,9 @@ function mueveCoche(x, z, giro) {                     // en metros y radianes, r
 import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, camara, mandos, lienzo, pide, MOVIL, metro: 0.9, botones: document.getElementById("vistas"),
   libre: () => !caminando && !anim, enZona: () => !!zona, mueve: mueveCoche,
   objeto: { nombre: "BMW Serie 3 (E90, 2005-2008)", tipo: "coche", largo: 4.52, ancho: 1.817, alto: 1.421,
-    ficha: { largo: 4.52, ancho: 1.817, anchoEspejos: 2.013, alto: 1.421, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, libre: 0.142, maletero: 460, giro: 11.0, rueda: 0.632, neumatico: "205/55 R16",
+    ficha: { largo: 4.52, ancho: 1.817, anchoEspejos: 2.013, alto: 1.421, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, libre: 0.142, maletero: 460, giro: 11.0, giroMedido: "10,45 m a izquierdas y 10,75 m a derechas", ruedaDentro: 41.1, ruedaFuera: 33.3, volante: 2.9, frenada: "36 m (medida en un 318d)", rueda: 0.632, neumatico: "205/55 R16",
       altoCapo: 0.85, sueloMaletero: 0.5, fondoMaletero: 1.0, altoMaletero: 0.5, repuesto: { hay: false, texto: "no lleva. De serie monta neumáticos que ruedan pinchados (runflat)." },
-      nota: "Medidas de la ficha del E90 berlina. El 3D está puesto a esa escala." } }
+      nota: "Medidas de la ficha del E90 berlina; el 3D está puesto a esa escala. Diámetro de giro de catálogo (no dice si entre bordillos o entre paredes); ángulos de rueda del manual de formación de BMW; giro y frenada medidos por el club alemán ADAC en un 318d de 2008." } }
 })).then((r) => { refs = r; window.__visor.refs = r; }).catch((err) => console.warn("Sin referencias de tamaño:", err));
 
 // "Demostración": el visor se enseña solo siguiendo un guion (demo.js). Con ?demo en la dirección empieza sin tocar nada.
