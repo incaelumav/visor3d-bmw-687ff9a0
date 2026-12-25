@@ -161,7 +161,7 @@ const MODELO = {
   detalle: { archivos: ["bmw_coche3_a.spz", "bmw_coche3_b.spz"], megas: 38.6 }, // solo el coche, versión densa (1.996.000 puntos) en dos mitades
   conDetalle: true,                                                       // false en las páginas donde no cabe la versión densa
   conCalle: true,                                                         // false en las páginas donde no caben los archivos de la calle
-  calle: { archivos: ["bmw_cerca.spz", "bmw_fondo.spz"], megas: 36.6 },   // coche con su entorno, y fondo lejano aparte
+  calle: { archivos: ["bmw_entorno.spz", "bmw_fondo.spz"], megas: 36.6 }, // la calle SIN el coche (scripts/bmw_calle_sin_coche.py) y el fondo lejano; el coche es el suelto, que así puede moverse. Antes: bmw_cerca.spz, con el coche dentro
   // Zonas con mucha más densidad de puntos, entrenadas aparte (solo esa zona, con las fotos que la ven). Se bajan al entrar en la zona
   // o al acercarse a ella, y sustituyen a ese trozo del coche. centro y radio en el sistema de las fotos (unidades del modelo).
   zonas: [
@@ -523,6 +523,7 @@ function ponEscenario() {
   } else {
     escena.fog = null;
   }
+  if (!via3d && document.body.classList.contains("maniobra")) sombra.visible = escenario === "calle" || suelo.visible;      // coche movido: lleva su sombra debajo
   ponFoto(e);
   ponRuedas();
 }
@@ -880,7 +881,7 @@ function aplica() {
   const cambiaEscena = (modo === "calle") !== (nuevo === "calle");
   modo = nuevo;
   ocupado = performance.now() + 1500;
-  for (const k in grupos) grupos[k].visible = k === modo;
+  for (const k in grupos) grupos[k].visible = k === modo || (modo === "calle" && k === coche);      // en la calle real, el entorno y encima el coche suelto
   grupoZonas.visible = modo !== "calle";
   ponEscenario();
   ajusta();
@@ -1157,7 +1158,7 @@ function mueveCoche(x, z, giro, vol) {                     // en metros y radian
   movil.position.set(x * 0.9, 0, z * 0.9); movil.rotation.y = giro;
   const m = !!(x || z || giro); document.body.classList.toggle("maniobra", m);
   // En el estudio la sombra está pintada en el suelo: mientras el coche se mueve se cambia por una que va debajo de él.
-  if (m && !sombraPrestada && suelo.visible && !sombra.visible) { sombraPrestada = true; suelo.material.map = suelo.userData.sin; sombra.visible = true; }
+  if (m && !sombraPrestada && (suelo.visible || modo === "calle") && !sombra.visible) { sombraPrestada = true; suelo.material.map = suelo.userData.sin; sombra.visible = true; }
   else if (!m && sombraPrestada) { sombraPrestada = false; suelo.material.map = suelo.userData.con; sombra.visible = false; }
   if (ruedas) ruedas.sigue(x, z, giro, vol);               // en las maniobras las ruedas ruedan y giran según se mueve el coche
   pide();
@@ -1183,7 +1184,7 @@ import("./ruedas.js").then((m) => {
 }).catch((err) => console.warn("Sin ruedas que giran:", err));
 
 import("./referencias.js").then((m) => m.iniciaReferencias({ THREE, escena, camara, mandos, lienzo, pide, MOVIL, metro: 0.9, botones: document.getElementById("vistas"),
-  libre: () => !caminando && !anim, caminando: () => caminando, enZona: () => !!zona, mueve: mueveCoche, ySuelo: 0.012 / 0.9, cenital: { url: "cenital.png", margen: 0.15 },
+  libre: () => !caminando && !anim, caminando: () => caminando, enZona: () => !!zona, mueve: mueveCoche, ladoBordillo: () => (modo === "calle" ? -1 : 0), ySuelo: 0.012 / 0.9, cenital: { url: "cenital.png", margen: 0.15 },
   amplia: (r) => { if (!zona) cajaActiva = r ? CAJA.clone().expandByVector(new THREE.Vector3(r * 0.9, 0, r * 0.9)) : CAJA; },     // durante una maniobra el punto que se mira puede salir del coche
   objeto: { nombre: "BMW Serie 3 (E90, 2005-2008)", tipo: "coche", largo: 4.52, ancho: 1.817, alto: 1.421,
     ficha: { largo: 4.52, ancho: 1.817, anchoEspejos: 2.013, alto: 1.421, batalla: 2.76, viaDel: 1.5, viaTras: 1.513, volDel: 0.755, libre: 0.142, maletero: 460, giro: 11.0, giroMedido: "10,45 m izq. / 10,75 m der.", ruedaDentro: 41.1, ruedaFuera: 33.3, volante: 2.9, frenada: "36 m", rueda: 0.632, neumatico: "205/55 R16",
