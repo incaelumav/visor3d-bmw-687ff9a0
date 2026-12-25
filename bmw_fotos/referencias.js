@@ -1581,22 +1581,23 @@ export async function iniciaReferencias(v) {
   const esfB = () => { const d = camara.position.clone().sub(mandos.target), r = d.length() || 1; return { r, az: Math.atan2(d.x, d.z), pol: Math.acos(Math.max(-1, Math.min(1, d.y / r))) }; };
   const ponEsfB = (r, az, pol) => { const s = Math.sin(pol); camara.position.set(mandos.target.x + r * s * Math.sin(az), mandos.target.y + r * Math.cos(pol), mandos.target.z + r * s * Math.cos(az)); mandos.update(); pide(); };
   const libreB = () => (!v.libre || v.libre()) && !(v.enZona && v.enZona());
-  function vuelaB(i) {                                               // lleva la vista a un eje, con un giro suave
+  let ladoB = 1;                                                    // en qué mitad del punto está el cursor: -1 izquierda, 1 derecha
+  function vuelaB(i, lado = 1) {                                     // lleva la vista a un eje, con un giro suave
     const [, dx, dy, dz] = EJESB[i], a = esfB(); let az1 = dy ? a.az : Math.atan2(dx, dz), pol1 = dy ? 0.02 : 1.42;
     if (dy) mandos.minPolarAngle = Math.min(mandos.minPolarAngle, 0.02); pol1 = Math.max(mandos.minPolarAngle, Math.min(mandos.maxPolarAngle, pol1));
     let da = az1 - a.az; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
-    if (Math.abs(da) < 0.05 && Math.abs(pol1 - a.pol) < 0.06) da = Math.PI / 2;      // ya se está en esa vista: otro toque da un cuarto de vuelta (trasera, derecha, frente, izquierda...)
+    if (Math.abs(da) < 0.05 && Math.abs(pol1 - a.pol) < 0.06) da = lado * Math.PI / 2;      // ya se está en esa vista: otro toque da un cuarto de vuelta, hacia el lado del punto en que se toca
     const t0 = performance.now(), id = ++vueloB;
     (function paso() { if (id !== vueloB) return; const u = Math.min(1, (performance.now() - t0) / 520), k = u * u * (3 - 2 * u); ponEsfB(a.r, a.az + da * k, a.pol + (pol1 - a.pol) * k); if (u < 1) requestAnimationFrame(paso); })();
   }
-  const enBola = (e) => { const r = lzB.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let m = -1; for (const p of pomosB) if (Math.hypot(p.x - x, p.y - y) < p.r + 3) m = p.i; return m; };
+  const enBola = (e) => { const r = lzB.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let m = -1; for (const p of pomosB) if (Math.hypot(p.x - x, p.y - y) < p.r + 3) { m = p.i; ladoB = x < p.x ? -1 : 1; } return m; };
   lzB.addEventListener("pointerdown", (e) => { if (e.button > 0 || !libreB()) return; e.preventDefault(); e.stopPropagation(); vueloB++; arB = { id: e.pointerId, x: e.clientX, y: e.clientY, mov: 0, pomo: enBola(e) }; lzB.style.cursor = "grabbing"; try { lzB.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } });
   lzB.addEventListener("pointermove", (e) => {
-    if (!arB) { const m = enBola(e); if (m !== sobreB) { sobreB = m; lzB.title = m >= 0 ? EJESB[m][5] : "Arrastra para girar la vista"; lzB.style.cursor = m >= 0 ? "pointer" : "grab"; pintaBola(); } return; }
+    if (!arB) { const l0 = ladoB, m = enBola(e); if (m !== sobreB || (m >= 0 && l0 !== ladoB)) { sobreB = m; lzB.title = m >= 0 ? EJESB[m][5] : "Arrastra para girar la vista"; lzB.style.cursor = m >= 0 ? "pointer" : "grab"; pintaBola(); } return; }
     if (e.pointerId !== arB.id) return; const dx = e.clientX - arB.x, dy = e.clientY - arB.y; arB.x = e.clientX; arB.y = e.clientY; arB.mov += Math.abs(dx) + Math.abs(dy);
     if (arB.mov > 4) { const a = esfB(); ponEsfB(a.r, a.az - dx * 0.014, Math.max(mandos.minPolarAngle, Math.min(mandos.maxPolarAngle, a.pol - dy * 0.014))); }
   });
-  const sueltaB = (e) => { if (!arB || e.pointerId !== arB.id) return; if (arB.mov <= 4 && arB.pomo >= 0 && e.type === "pointerup") vuelaB(arB.pomo); arB = null; lzB.style.cursor = "grab"; };
+  const sueltaB = (e) => { if (!arB || e.pointerId !== arB.id) return; if (arB.mov <= 4 && arB.pomo >= 0 && e.type === "pointerup") { enBola(e); vuelaB(arB.pomo, ladoB); } arB = null; lzB.style.cursor = "grab"; };
   lzB.addEventListener("pointerup", sueltaB); lzB.addEventListener("pointercancel", sueltaB); lzB.addEventListener("pointerleave", () => { if (!arB && sobreB >= 0) { sobreB = -1; pintaBola(); } });
   function pintaBola() {
     const zona = !!(v.enZona && v.enZona()); if (bola.hidden !== zona) bola.hidden = zona; if (zona) return;
@@ -1628,6 +1629,7 @@ export async function iniciaReferencias(v) {
       g.globalAlpha = cerca ? 0.5 : 0.22; g.strokeStyle = col; g.lineWidth = dpr; g.beginPath(); g.moveTo(cx, cy); g.lineTo(p[0], p[1]); g.stroke();
       g.globalAlpha = cerca ? 1 : 0.5; g.beginPath(); g.arc(p[0], p[1], r, 0, Math.PI * 2); g.fillStyle = cerca ? col : "rgba(20, 23, 26, 0.9)"; g.fill(); g.lineWidth = dpr * 1.2; g.strokeStyle = col; g.stroke();
       g.fillStyle = cerca ? "#14171a" : col; g.font = "700 " + Math.round(r * 1.15) + "px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(EJESB[i][0], p[0], p[1] + r * 0.06); g.globalAlpha = 1;
+      if (p[2] > 0.93) for (const s of [-1, 1]) { const x = p[0] + s * (r + 5 * dpr), h = 3.4 * dpr; g.globalAlpha = i === sobreB && s === ladoB ? 1 : 0.4; g.strokeStyle = i === sobreB && s === ladoB ? "#ffffff" : col; g.lineWidth = dpr * 1.5; g.lineCap = "round"; g.beginPath(); g.moveTo(x - s * h * 0.5, p[1] - h); g.lineTo(x + s * h * 0.5, p[1]); g.lineTo(x - s * h * 0.5, p[1] + h); g.stroke(); g.globalAlpha = 1; }      // en la vista en la que se está: dos flechitas, una a cada lado, para dar el cuarto de vuelta
       pomosB.push({ i, x: p[0] / dpr, y: p[1] / dpr, r: r / dpr }); }
   }
   function coloca() {
