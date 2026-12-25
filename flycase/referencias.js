@@ -977,6 +977,7 @@ export async function iniciaReferencias(v) {
         fila("Del suelo", ...deslizador(0, 600, 5, Math.round(c.y * 100), (x) => { c.y = x / 100; situa(c); }, (x) => x + " cm")),
         fila("Girar", ...deslizador(0, 360, 1, grados360(c.giro), (x) => { giraUna(c, x * Math.PI / 180 - c.giro); pintaPlano(); }, (x) => x + "°")), fila("", bt("Quitar", () => quita(c))));
     }
+    panelEd.append(el("p", { className: "info", textContent: MOVIL ? "Más rápido: mantén el dedo en el suelo (o toca «+») y sale la ruleta para añadir ahí mismo." : "Más rápido: clic derecho en la escena y sale la ruleta para añadir ahí mismo (sobre una pieza: duplicar, girar, borrar…). Arrastrar con el derecho sigue desplazando." }));
     panelEd.append(cajaMapa());
     if (puedeManiobrar) { pintaBotonesMan(); panelEd.append(el("h3", { textContent: "Sitios ya montados" }), cajaMontados); }
     if (cosas.some((o) => CONSTRUIDO.includes(o.def.id) && !o.fija)) panelEd.append(fila("", bt("Quitar lo construido", () => { for (const o of cosas.filter((o) => CONSTRUIDO.includes(o.def.id) && !o.fija)) quita(o); })));
@@ -1652,11 +1653,11 @@ export async function iniciaReferencias(v) {
   const botonCond = Object.assign(document.createElement("button"), { type: "button", id: "refConducir", textContent: "Conducir", title: "Llevar el coche con el teclado (flechas o W A S D), visto desde detrás" }); botonCond.setAttribute("aria-pressed", "false"); botonCond.addEventListener("click", () => conduce(!drv));
   if (puedeManiobrar) { const cam = document.getElementById("caminar"); if (cam && cam.parentNode === v.botones) cam.after(botonCond); else v.botones.append(botonCond); }
   function ponCamCond() { if (!drv) return; mandos.enableRotate = drv.cam === "libre" ? drv.giraAntes : false; mandos.enablePan = false; }
-  function pintaHud(todo) { if (!drv) return; const r = resumen(drv.rec); hudTx.textContent = datosDe(r) + " · " + num(Math.abs(drv.vel) * 3.6, 0) + " km/h" + (drv.vel < -0.01 ? " atrás" : ""); if (todo) botonCam.textContent = "Cámara: " + CAMS.find((c) => c[0] === drv.cam)[1]; }
-  const resumen = (r) => ({ largo: r.largo, maniobras: r.largo > 0.05 ? r.cambios + 1 : 0, toques: r.toques, seg: Math.round(r.seg) });
+  function pintaHud(todo) { if (!drv) return; const r = resumen(drv.rec); hudTx.textContent = "● Grabando · " + datosDe(r) + " · " + num(Math.abs(drv.vel) * 3.6, 0) + " km/h" + (drv.vel < -0.01 ? " atrás" : ""); if (todo) botonCam.textContent = "Cámara: " + CAMS.find((c) => c[0] === drv.cam)[1]; }
+  const resumen = (r) => ({ largo: r.largo, maniobras: r.largo > 0.05 ? r.cambios + 1 : 0, toques: r.toques, con: r.con ? r.con.slice() : [], seg: Math.round(r.seg) });
   function nuevaGrabacion() { if (vivo) { quitaRastro(vivo); vivo = null; } drv.rec = { pts: [[pose.x, pose.z, pose.g, 0]], largo: 0, cambios: 0, marcha: 0, toques: 0, seg: 0 }; pintaHud(); pide(); }
   function guardaManiobra(callada) {
-    if (!drv || drv.rec.largo < 0.5) { if (!callada) pista("Todavía no has movido el coche"); return null; }
+    if (!drv || (drv.rec.largo < 0.5 && !drv.rec.toques)) { if (!callada) pista("Todavía no has movido el coche"); return null; }
     const m = anotaMem(drv.rec.pts, resumen(drv.rec)); if (!callada) pista("Guardada «" + m.nombre + "»: " + datosDe(m)); nuevaGrabacion(); return m;
   }
   function conduce(si) {
@@ -1675,7 +1676,10 @@ export async function iniciaReferencias(v) {
     bucleConduce();
   }
   function dejaDeConducir() {
-    if (!drv) return; guardaManiobra(true); if (vivo) { quitaRastro(vivo); vivo = null; }
+    if (!drv) return; const grabada = guardaManiobra(true); if (vivo) { quitaRastro(vivo); vivo = null; }
+    if (grabada) { const pl = plazaMeta(), mt = pl && metaDe(pl), dentro = mt && Math.hypot(pose.x - mt.x, pose.z - mt.z) < 0.6 && Math.abs(Math.sin(pose.g - mt.g)) < 0.2;      // lo grabado: si chocó no vale, y con qué
+      veredicto = { ok: !grabada.toques, texto: "Grabada «" + grabada.nombre + "»: " + grabada.maniobras + (grabada.maniobras === 1 ? " maniobra" : " maniobras") + ", " + num(grabada.largo, 1) + " m. " + (grabada.toques ? "Chocó " + grabada.toques + (grabada.toques === 1 ? " vez" : " veces") + (grabada.con && grabada.con.length ? " (" + grabada.con.join(", ") + ")" : "") + ": no vale." : "Sin tocar nada: vale.") + (pl ? (dentro ? " El coche ha quedado dentro de la plaza." : " El coche no ha quedado dentro de la plaza.") : "") };
+      pista(veredicto.texto); }
     mandos.enableRotate = drv.giraAntes; mandos.enablePan = drv.panAntes; camCond = drv.cam; distCond = drv.dist; drv = null; for (const k in teclas) teclas[k] = false;
     if (maniobra && maniobra.tipo === "conducir") maniobra.tipo = "colocado"; hud.hidden = true; pads.hidden = true; botonCond.setAttribute("aria-pressed", "false"); v.botones.style.display = ""; document.body.classList.remove("refConduce");
     mueveC(pose.x, pose.z, pose.g); pintaBotonesMan(); pintaBarraCoche(); pide();
@@ -1703,7 +1707,7 @@ export async function iniciaReferencias(v) {
       const ds = d.vel * dt, psi = d.psi + ds * d.vol / RrM, rx = d.rx + ds * Math.cos(psi), rz = d.rz + ds * Math.sin(psi), x = rx - xtM * Math.cos(psi), z = rz - xtM * Math.sin(psi), g = -psi;
       const ahi = tocan(x, z, g, true), choca = ahi.filter((c) => !d.ignora.has(c));
       if (choca.length) {                                           // no se atraviesa: el coche se para y cuenta como un toque
-        if (ahora - d.toqueT > 700) { d.rec.toques++; pista("Toca: " + choca.map((c) => c.def.nombre).join(", ")); } d.toqueT = ahora; d.vel = 0; for (const c of choca) c.toca = true; movido = true;
+        if (ahora - d.toqueT > 700) { d.rec.toques++; d.rec.con = d.rec.con || []; for (const c of choca) if (!d.rec.con.includes(c.def.nombre)) d.rec.con.push(c.def.nombre); pista("Toca: " + choca.map((c) => c.def.nombre).join(", ")); } d.toqueT = ahora; d.vel = 0; for (const c of choca) c.toca = true; movido = true;
       } else {
         d.psi = psi; d.rx = rx; d.rz = rz; mueveC(x, z, g); movido = true; if (d.ignora.size) for (const c of [...d.ignora]) if (!ahi.includes(c)) d.ignora.delete(c);
         const r = d.rec, m = Math.sign(ds), u = r.pts[r.pts.length - 1]; r.largo += Math.abs(ds); r.seg += dt; if (r.marcha && m !== r.marcha) r.cambios++; r.marcha = m;
@@ -1759,27 +1763,60 @@ export async function iniciaReferencias(v) {
     const lejos = (c) => Math.hypot(c.x - pose.x, c.z - pose.z), libres = pl.filter((c) => { const m = metaDe(c); return lejos(c) > 1.2 && !tocan(m.x, m.z, m.g, true).length; });
     return (libres.length ? libres : pl).sort((a, b) => lejos(a) - lejos(b))[0];
   }
-  function calculaAparcar(pesoCambio) {
-    if (calculando || !puedeManiobrar) return; const pl = plazaMeta(); if (!pl) { pista("Pon antes una plaza de aparcamiento: es donde tiene que acabar el coche"); return; }
+  let veredicto = null;                                              // lo que ha salido del último cálculo: si entra o no, y por qué
+  function calculaAparcar() {                                        // el botón: con lo que haya montado (paredes, columnas, vehículos…), ¿entra el coche en la plaza? ¿cómo?
+    if (calculando || !puedeManiobrar) return; const pl = plazaMeta();
+    for (const m of memorias.filter((m) => m.calc)) memorias.splice(memorias.indexOf(m), 1);      // lo calculado antes ya no vale: se cambia por lo nuevo
+    if (!pl) { guardaMems(); pintaRastros(); veredicto = { ok: false, texto: "Falta el destino: pon una plaza de aparcamiento donde tiene que acabar el coche (clic derecho en el suelo → Plazas, o Edición → Piezas → Plaza)." }; pista(veredicto.texto); pintaBotonesMan(); return; }
     if (drv) dejaDeConducir(); if (repro) paraRepro();
-    const mt = metaDe(pl), psi = -pose.g, rects = []; let x0 = Math.min(pose.x, mt.x), x1 = Math.max(pose.x, mt.x), z0 = Math.min(pose.z, mt.z), z1 = Math.max(pose.z, mt.z);
+    const mt = metaDe(pl), psi = -pose.g, rects = [], nombres = (l) => [...new Set(l.map((c) => c.def.nombre))].join(", "); let x0 = Math.min(pose.x, mt.x), x1 = Math.max(pose.x, mt.x), z0 = Math.min(pose.z, mt.z), z1 = Math.max(pose.z, mt.z);
     for (const c of cosas) { if (!estorba(c)) continue; const r = rectDe(c), R = Math.hypot(r.hx, r.hy); if (Math.min(Math.hypot(r.cx - pose.x, r.cy - pose.z), Math.hypot(r.cx - mt.x, r.cy - mt.z)) > 25 + R) continue;
       rects.push({ cx: r.cx, cy: r.cy, hx: r.hx, hy: r.hy, ang: -r.g }); x0 = Math.min(x0, r.cx - R); x1 = Math.max(x1, r.cx + R); z0 = Math.min(z0, r.cy - R); z1 = Math.max(z1, r.cy + R); }
-    const mg = 7, p = { coche: { ancho: OBJ.ancho, batalla: FM.batalla, volDel: FM.volDel, volTras: OBJ.largo / 2 + xtM, radioMin: RrM }, inicio: { x: pose.x + xtM * Math.cos(psi), y: pose.z + xtM * Math.sin(psi), th: psi }, meta: { x: mt.x, y: mt.z, th: -mt.g }, ambos: true,
-      rects, circulos: [], limites: { minX: x0 - mg, maxX: x1 + mg, minY: z0 - mg, maxY: z1 + mg }, margen: 0.1, tolPos: 0.1, tolAng: 0.05, pesoMarchaAtras: 1.3, pesoCambio: pesoCambio || 8, tiempoMs: 5000 };
-    calculando = { t: performance.now() }; pintaBotonesMan(); pista("Calculando la maniobra…");
-    const MARGENES = [0.1, 0.03]; let intento = 0;
-    const acaba = (r) => {
-      if ((!r || !r.ok) && r && intento + 1 < MARGENES.length) { intento++; p.margen = MARGENES[intento]; lanza(); return; }      // si con 10 cm no sale, se prueba rozando (3 cm)
-      calculando = null; const cm = Math.round(p.margen * 100);
-      if (!r || !r.ok) { pista(!r ? "No he podido hacer el cálculo" : r.motivo === "inicio_choca" ? "El coche ya toca algo donde está: apártalo un poco antes de calcular" : r.motivo === "meta_choca" ? "En esa plaza no cabe el coche (ni rozando, con " + cm + " cm a cada lado)" : r.motivo === "tiempo" ? "No me ha dado tiempo a encontrar una manera de llegar: prueba a acercar el coche o a quitar obstáculos" : "No he encontrado manera de llegar a la plaza, ni con " + cm + " cm de holgura"); pintaBotonesMan(); return; }
-      const pts = r.puntos.map((q) => [q.x - xtM * Math.cos(q.th), q.y - xtM * Math.sin(q.th), -q.th, q.marcha || 1]);
-      const m = anotaMem(pts, { nombre: "Calculada " + (cuentaMem + 1), calc: true, maniobras: r.maniobras, largo: r.largo, toques: 0, holgura: r.holguraMin });
-      pista("La mejor que he encontrado: " + datosDe(m) + (r.holguraMin != null && isFinite(r.holguraMin) ? " · holgura mínima " + Math.round(r.holguraMin * 100) + " cm" : "") + (intento ? " · muy justo: solo sale con menos de 10 cm de holgura" : "")); reproduce(m);
-    };
-    const aMano = () => import("./planifica.js").then((mod) => acaba(mod.planifica(p))).catch(() => acaba(null));
-    const lanza = () => { try { const w = new Worker(new URL("./planifica.js", import.meta.url), { type: "module" }); w.onmessage = (e) => { w.terminate(); acaba(e.data); }; w.onerror = () => { w.terminate(); aMano(); }; w.postMessage(p); } catch (err) { aMano(); } };
-    lanza();
+    const mg = 7, base = { coche: { ancho: OBJ.ancho, batalla: FM.batalla, volDel: FM.volDel, volTras: OBJ.largo / 2 + xtM, radioMin: RrM }, inicio: { x: pose.x + xtM * Math.cos(psi), y: pose.z + xtM * Math.sin(psi), th: psi }, ambos: false,
+      rects, circulos: [], limites: { minX: x0 - mg, maxX: x1 + mg, minY: z0 - mg, maxY: z1 + mg }, margen: 0.1, tolPos: 0.1, tolAng: 0.05, pesoMarchaAtras: 1.3, pesoCambio: 8, tiempoMs: 4000 };
+    const metaSentido = (s) => { const th = -mt.g + (s ? Math.PI : 0); return { x: mt.x + xtM * Math.cos(th), y: mt.z + xtM * Math.sin(th), th }; };      // el coche puede acabar mirando a un lado o al otro de la plaza
+    const corre = (p) => new Promise((ok) => { const aMano = () => import("./planifica.js").then((mod) => ok(mod.planifica(p))).catch(() => ok(null));
+      try { const w = new Worker(new URL("./planifica.js", import.meta.url), { type: "module" }); w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.onerror = () => { w.terminate(); aMano(); }; w.postMessage(p); } catch (err) { aMano(); } });
+    const aPts = (r) => r.puntos.map((q) => [q.x - xtM * Math.cos(q.th), q.y - xtM * Math.sin(q.th), -q.th, q.marcha || 1]);
+    const roza = (pts) => {                                          // repasa la ruta cada 4 cm: lo primero que tocaría el coche, o nada
+      for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dg = Math.atan2(Math.sin(b[2] - a[2]), Math.cos(b[2] - a[2])), n = Math.max(1, Math.ceil(Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.04, Math.abs(dg) / 0.02)));
+        for (let k = 1; k <= n; k++) { const s = k / n, l = tocan(a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + dg * s, true); if (l.length) return l; } }
+      return null; };
+    let rozaCon = "";
+    const busca = async (p) => { const r = await corre(p); if (r && r.ok && r.puntos && r.puntos.length > 1) { r.pts = aPts(r); const l = roza(r.pts); if (l) { rozaCon = nombres(l); return { ok: false, motivo: "roza" }; } } return r; };      // una ruta que toca algo no vale, la diga quien la diga
+    const avisa = (n) => { calculando.paso = n; pista("Calculando cómo aparcar… probando la manera " + n + " de 3"); pintaBotonesMan(); };
+    calculando = { t: performance.now(), paso: 1 }; veredicto = null; pintaBotonesMan();
+    (async () => {
+      const salen = []; let motivo = "";
+      for (let s = 0; s < 2; s++) {                                 // las dos maneras de quedar en la plaza; cada una, con 10 cm de holgura y, si no sale, rozando (3 cm)
+        avisa(s + 1); const p = Object.assign({}, base, { meta: metaSentido(s) }); let r = await busca(p);
+        if (r && !r.ok && r.motivo !== "tiempo") { const r2 = await busca(Object.assign({}, p, { margen: 0.03 })); if (r2 && r2.ok) { r2.justo = true; r = r2; } }
+        if (r && r.ok && r.puntos && r.puntos.length > 1) { r.sentido = s; salen.push(r); } else if (r && r.ok) { r.sentido = s; r.yaEsta = true; salen.push(r); } else motivo = !r ? (motivo || "error") : r.motivo === "inicio_choca" || !motivo || motivo === "error" ? r.motivo : motivo;
+      }
+      const orden = (a, b) => (a.maniobras - b.maniobras) || (a.largo - b.largo); salen.sort(orden);
+      if (salen.length && !salen[0].yaEsta) {                      // de la mejor, además, la variante que busca menos metros aunque tenga más maniobras
+        avisa(3); const m = salen[0], r = await busca(Object.assign({}, base, { meta: metaSentido(m.sentido), pesoCambio: 1.5, margen: m.justo ? 0.03 : 0.1 }));
+        if (r && r.ok && r.puntos && r.puntos.length > 1 && r.largo < m.largo * 0.92) { r.sentido = m.sentido; r.justo = m.justo; if (r.maniobras <= m.maniobras) salen[0] = r; else { r.corta = true; salen.push(r); } }
+      }
+      calculando = null;
+      if (!salen.length) {
+        const enMeta = tocan(mt.x, mt.z, mt.g, true), aqui = tocan(pose.x, pose.z, pose.g, true);
+        veredicto = { ok: false, texto: motivo === "inicio_choca" ? (aqui.length ? "El coche ya toca algo donde está (" + nombres(aqui) + ")" : "El coche está pegado a algo (a menos de 3 cm)") + ": apártalo un poco y vuelve a calcular."
+          : motivo === "roza" ? "No la doy por buena: la única manera que encuentro roza " + (rozaCon || "algo") + "."
+          : motivo === "meta_choca" ? "No entra: en la plaza el coche " + (enMeta.length ? "toca " + nombres(enMeta) : "no deja ni 3 cm a los lados") + ". El coche mide " + num(OBJ.largo, 2) + " × " + num(OBJ.ancho, 2) + " m."
+          : motivo === "tiempo" ? "No me ha dado tiempo a encontrar una manera de llegar. Prueba a acercar el coche a la plaza o a quitar obstáculos."
+          : motivo === "error" ? "No he podido hacer el cálculo." : "No entra: no encuentro manera de llegar a la plaza sin tocar nada, ni rozando. El paso es demasiado estrecho o no hay sitio para girar." };
+        guardaMems(); pintaRastros(); pista(veredicto.texto); pintaBotonesMan(); return;
+      }
+      if (salen[0].yaEsta) { veredicto = { ok: true, texto: "El coche ya está en la plaza." }; guardaMems(); pintaRastros(); pista(veredicto.texto); pintaBotonesMan(); return; }
+      const como = (r) => (r.corta ? "la más corta" : (r.puntos[r.puntos.length - 1].marcha || 1) < 0 ? "entrando marcha atrás" : "entrando de frente"), hechas = [];
+      for (const r of salen) { if (r.yaEsta) continue; const pts = r.pts || aPts(r);
+        hechas.push([r, anotaMem(pts, { nombre: (hechas.length ? "Otra manera: " : "La mejor: ") + como(r), calc: true, ve: !hechas.length, maniobras: r.maniobras, largo: r.largo, toques: 0, holgura: isFinite(r.holguraMin) ? r.holguraMin : null })]); }
+      const [r0, m0] = hechas[0], dato = (r) => r.maniobras + (r.maniobras === 1 ? " maniobra" : " maniobras") + ", " + num(r.largo, 1) + " m";
+      veredicto = { ok: true, texto: "Sí entra. Lo mejor, " + como(r0) + ": " + dato(r0) + (isFinite(r0.holguraMin) ? ", " + Math.round(r0.holguraMin * 100) + " cm de holgura mínima" : "") + "." + (r0.justo || r0.holguraMin < 0.08 ? " Muy justo: solo sale dejando menos de 10 cm." : "") + (FM.anchoEspejos && r0.holguraMin < (FM.anchoEspejos - OBJ.ancho) / 2 ? " Ojo: va sin contar los retrovisores (con ellos abiertos mide " + num(FM.anchoEspejos, 2) + " m de ancho); habría que plegarlos." : "")
+        + (hechas.length > 1 ? " También: " + hechas.slice(1).map(([r]) => como(r) + " (" + dato(r) + ")").join("; ") + "." : "") };
+      guardaMems(); pintaRastros(); pista(veredicto.texto); pintaBotonesMan(); reproduce(m0);
+    })();
   }
   function cajaMemorias() {                                          // lo que se ve en la ventana Maniobras: las guardadas y el cálculo
     const caja = el("div", { className: "mems" }); caja.append(el("h4", { textContent: "Mis maniobras" }));
@@ -1791,16 +1828,17 @@ export async function iniciaReferencias(v) {
         const pone = (si) => { if (hecho) return; hecho = true; if (si && i.value.trim()) { m.nombre = i.value.trim(); guardaMems(); } pintaBotonesMan(); };
         i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") pone(true); else if (e.key === "Escape") pone(false); }); i.addEventListener("blur", () => pone(true)); });
       const suena = repro && repro.m === m;
-      f.append(pt, nom, el("small", { textContent: datosDe(m) + (m.holgura != null && isFinite(m.holgura) ? " · holgura " + Math.round(m.holgura * 100) + " cm" : "") }),
+      f.append(pt, nom, el("small", { className: m.toques ? "mal" : "", textContent: datosDe(m) + (m.toques ? " · no vale: chocó" + (m.con && m.con.length ? " con " + m.con.join(", ") : "") : m.calc ? "" : " · sin choques") + (m.holgura != null && isFinite(m.holgura) ? " · holgura " + Math.round(m.holgura * 100) + " cm" : "") }),
         Object.assign(bt(suena ? "■" : "▶", () => (suena ? paraRepro() : reproduce(m)), suena), { className: "mini", title: suena ? "Parar" : "Repetirla: el coche la recorre" }),
         Object.assign(bt("", () => { m.ve = !m.ve; guardaMems(); pintaRastros(); pintaBotonesMan(); }), { className: "mini", innerHTML: m.ve ? OJO_SI : OJO_NO, title: m.ve ? "Su rastro se ve: tocar para esconderlo" : "Su rastro está escondido: tocar para verlo" }),
         Object.assign(bt("✕", () => { if (repro && repro.m === m) paraRepro(); memorias.splice(memorias.indexOf(m), 1); guardaMems(); pintaRastros(); pintaBotonesMan(); }), { className: "mini quita", title: "Borrarla" }));
       caja.append(f);
     }
     const pl = plazaMeta();
-    caja.append(el("div", { className: "grupo" }, calculando ? el("span", { textContent: "Calculando la mejor maniobra…" }) : Object.assign(bt("Calcular la mejor", () => calculaAparcar(8)), { title: "Busca cómo llegar a la plaza con las menos maniobras posibles, sin tocar nada" }),
-      calculando ? null : Object.assign(bt("…la más corta", () => calculaAparcar(1.5)), { title: "Lo mismo, pero buscando el recorrido más corto aunque tenga más maniobras" })));
-    caja.append(el("p", { className: "info", textContent: pl ? "Destino: «" + pl.def.nombre + "» (la plaza elegida o la libre más cercana). Paredes, columnas, bordillos, vehículos y demás cuentan como obstáculos." : "Para calcular hace falta una plaza de aparcamiento en la escena (Edición → Piezas → Plaza): ahí es donde tiene que acabar el coche." }));
+    caja.append(el("div", { className: "grupo" }, calculando ? el("span", { textContent: "Calculando cómo aparcar… (" + calculando.paso + " de 3)" }) : Object.assign(bt("Calcular cómo aparcar", () => calculaAparcar()), { title: "Con lo que hay montado: dice si el coche entra en la plaza y cuál es la mejor manera, sin tocar nada" }),
+      calculando ? null : Object.assign(bt("● Grabar conduciendo", () => conduce(true)), { title: "Lleva tú el coche (flechas o W A S D): se guardan todos los movimientos y si ha chocado con algo" })));
+    if (veredicto && !calculando) caja.append(el("p", { className: "vered " + (veredicto.ok ? "si" : "no"), textContent: veredicto.texto }));
+    caja.append(el("p", { className: "info", textContent: pl ? "Monta el sitio (paredes, columnas, vehículos…), deja el coche donde empieza y pulsa. El destino es la plaza elegida o la libre más cercana; todo lo demás son obstáculos." : "Para calcular hace falta una plaza de aparcamiento en la escena (Edición → Piezas → Plaza): ahí es donde tiene que acabar el coche." }));
     return caja;
   }
   document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
@@ -2116,6 +2154,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     const porCuadro = conCuadro ? CUAD.radio + Math.max(OBJ.largo, OBJ.ancho) / 2 : 0;       // con la cuadrícula puesta se puede alejar hasta verla entera
     if (!cosas.length && !alcanceMan && !porCuadro) { if (maxAntes != null) { mandos.maxDistance = maxAntes; maxAntes = null; } return; }
     let a = Math.max(alcanceMan, porCuadro); for (const c of cosas) a = Math.max(a, Math.hypot(c.x, c.z) + radioDe(c));
+    if (v.amplia && cosas.length && a + 6 > alcanceMan) { alcanceMan = a + 6; v.amplia(alcanceMan); }      // la vista puede desplazarse hasta donde haya cosas puestas, y un poco más
     const medio = camara.fov * Math.PI / 360, mh = Math.min(medio, Math.atan(Math.tan(medio) * camara.aspect));
     if (maxAntes == null || mandos.maxDistance < maxAntes) maxAntes = mandos.maxDistance;
     mandos.maxDistance = Math.max(maxAntes, Math.min((a * 1.25 * M) / Math.tan(mh), Math.max(Math.max(OBJ.largo, 4) * M * 6, mapa ? Math.min(190, mapaDatos.lado * M * 1.3) : 0)));      // con un mapa puesto se puede subir hasta verlo entero
@@ -2206,9 +2245,277 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     for (const r of ruedasL) { if (!verEjes || Math.abs(r.a) < 0.012) { r.e.hidden = true; continue; } const lx = xtM + FM.batalla + 1.78 * Math.cos(r.a), lz = r.s * FM.viaDel / 2 + 1.78 * Math.sin(r.a); ponEtq(r.e, pose.x + lx * cg + lz * sg, 0.04, pose.z - lx * sg + lz * cg, true); }
     for (const c of etqMan) ponRotulo(c);
   }
+  // ---------- Ruleta: el menú redondo que sale donde se clica, y las herramientas que se usan en la propia vista 3D ----------
+  // Se abre con un clic derecho corto (arrastrar con el derecho sigue desplazando la vista) o, más rápido, con Alt + botón derecho: pulsar, tirar hacia el sector y soltar.
+  // Sobre el suelo sale la de añadir; sobre una figura, la de acciones; sobre el coche del visor, la suya. En el móvil: mantener el dedo, o el botón "+".
+  const RR = MOVIL ? 104 : 96, R_CENTRO = 26;
+  const ruleta = el("div", { id: "refRuleta", hidden: true }); document.body.appendChild(ruleta);
+  const chipHerr = el("div", { id: "refHerr", hidden: true }), etqHerr = el("div", { id: "refTrazoEtq", hidden: true }), barraFila = el("div", { id: "refFila", className: "refFlota", hidden: true }); document.body.append(chipHerr, etqHerr, barraFila);
+  let rul = null, herr = null, ultimaRul = null, fila = null, cuentaFilas = 0, dcho = null, encimaLienzo = false, largoT = null;
+  const prevG = new THREE.Group(); prevG.visible = false; raiz.add(prevG);
+  const cajaPrev = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffb224, transparent: true, opacity: 0.42, depthWrite: false })), lineasPrev = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffb224 })); prevG.add(cajaPrev, lineasPrev);
+  const ANG_FILA = [[90, "en batería"], [60, "en espiga 60°"], [45, "en espiga 45°"], [0, "en línea"]];
+  const puedeRuleta = () => document.body.classList.contains("refSim") && !drv && !repro && !document.pointerLockElement && !(v.caminando && v.caminando()) && (!v.libre || v.libre()) && !document.body.classList.contains("demo");
+  const trazoDe = (n) => TRAZOS.find((q) => q[0] === n);
+  const ICO_RUL = {                                                 // dibujitos de la ruleta (trazo, 24 × 24)
+    pared: '<rect x="3" y="6" width="18" height="12"/><path d="M3 10h18M3 14h18M9 6v4M15 6v4M6 10v4M12 10v4M18 10v4M9 14v4M15 14v4"/>',
+    habitacion: '<path d="M14 20h6V4H4v16h3"/><path d="M7 20a7 7 0 0 1 7-7v7"/>',
+    bordillo: '<path d="M3 16h8v-4h10"/><path d="M3 20h18"/>',
+    piezas: '<path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z"/><path d="M4 7.2l8 4.3 8-4.3M12 11.5V21"/>',
+    plazas: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M10 17V8h3.2a2.6 2.6 0 0 1 0 5.2H10"/>',
+    techos: '<path d="M2.5 12.5L12 5l9.5 7.5"/><path d="M5.5 10.5V19h13v-8.5"/>',
+    suelo: '<path d="M6.5 7h11L21 18H3z"/><path d="M12 7v11M4.8 12.3h14.4"/>',
+    repetir: '<path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 3.8v4.6h4.6"/>',
+    columna: '<path d="M7 4h10M7 20h10M9.5 4v16M14.5 4v16"/>',
+    rampa: '<path d="M3 19h18V8z"/><path d="M9 14.5l4-2.1"/>',
+    bulto: '<rect x="5" y="7" width="14" height="12" rx="1.5"/><path d="M5 11h14M10.5 14h3"/>',
+    murobajo: '<rect x="3" y="11" width="18" height="7"/><path d="M3 14.5h18M9 11v3.5M15 11v3.5M12 14.5V18"/>',
+    fila: '<path d="M3 6h18M3 6v12M9 6v12M15 6v12M21 6v12"/>',
+    plaza: '<path d="M7 19V5h10v14"/><path d="M10.5 15.5v-6h2a1.8 1.8 0 0 1 0 3.6h-2"/>',
+    linea: '<path d="M3 21l5-5" /><path d="M11 13l3-3"/><path d="M17 7l4-4"/>',
+    techo: '<path d="M2.5 8h19M5 8v11M19 8v11"/>',
+    duplicar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    medidas: '<path d="M3 16.5L16.5 3 21 7.5 7.5 21zM7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/>',
+    girar: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.8v4.6h-4.6"/>',
+    bloquear: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    borrar: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+    ocultar: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><path d="M4 4l16 16"/>',
+    mover: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+    otro: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M12 8v8M8 12h8"/>',
+    conducir: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M3.8 10.5H10M14 10.5h6.2M12 14v6.3"/>',
+    calcular: '<circle cx="5" cy="18.5" r="2"/><path d="M7 18.5h6.5a4 4 0 0 0 0-8H11a3 3 0 0 1 0-6h7"/><path d="M15.5 2l3 2.5-3 2.5"/>',
+    sitio: '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v9.5h4.2v-5.2h3.6v5.2H18V10"/>',
+    maniobras: '<path d="M4 6h10M4 12h7M4 18h10"/><path d="M16 9l5 3-5 3z"/>' };
+  const icoRul = (k) => (ICO_RUL[k] ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + ICO_RUL[k] + "</svg>" : "");
+  // -- qué lleva cada ruleta (ocho sitios: arriba y, de ahí, en el sentido del reloj)
+  function itemsSuelo() {
+    const ICT = { "Pared": "pared", "Habitación": "habitacion", "Bordillo": "bordillo", "Suelo": "suelo", "Muro bajo": "murobajo", "Línea pintada": "linea", "Fila de plazas": "fila" }, ICP = { columna: "columna", rampa: "rampa", mueble: "bulto", plaza: "plaza", techo: "techo", tejado: "techos" };
+    const T = (n, extra) => ({ t: n, i: ICT[n], h: (p) => usa(Object.assign({ tipo: "trazo", nombre: n, tz: trazoDe(n) }, extra), p) });
+    const P = (id, t) => ({ t, i: ICP[id], h: (p) => usa({ tipo: "pieza", nombre: t, id }, p) });
+    return [T("Pared"), T("Habitación"), T("Bordillo"),
+      { t: "Piezas", i: "piezas", sub: [P("columna", "Columna"), P("rampa", "Rampa"), P("mueble", "Bulto"), T("Muro bajo")] },
+      { t: "Plazas", i: "plazas", sub: [{ t: "Fila de plazas", i: "fila", h: (p) => usa({ tipo: "fila", nombre: "Fila de plazas" }, p) }, P("plaza", "Plaza suelta"), { t: "Línea pintada", i: "linea", h: (p) => usa({ tipo: "trazo", nombre: "Línea pintada", tz: ["Línea pintada", 0.01, "pintura"] }, p) }] },
+      { t: "Techos", i: "techos", sub: [P("techo", "Techo"), P("tejado", "Tejado")] },
+      T("Suelo"),
+      ultimaRul ? { t: "Otra: " + ultimaRul.nombre, i: "repetir", h: (p) => usa(Object.assign({}, ultimaRul), p) } : { t: "Repetir lo último", i: "repetir", apagado: true }];
+  }
+  function itemsCosa(c) {
+    const las = () => (sel.includes(c) && sel.length > 1 ? sel.filter((o) => !o.fija) : [c]);
+    return [
+      { t: "Duplicar", i: "duplicar", h: () => { const hechas = las().map((o) => copiaDe(o, 0.6, 0.6)); elige(null); for (const o of hechas) elige(o, true); } },
+      { t: "Medidas", i: "medidas", h: () => { elige(c, false); if (CONSTRUIDO.includes(c.def.id)) abreEd(true); else abre(true); } },
+      { t: "Girar 90°", i: "girar", h: () => { for (const o of las()) giraUna(o, Math.PI / 2); pintaPlano(); pintaPanel(); } },
+      { t: "Bloquear", i: "bloquear", h: () => { for (const o of las()) o.fija = true; elige(null); pintaPanel(); pista("Bloqueada: ya no se coge al tocarla. Se suelta con su candado, en la lista de Referencias."); } },
+      { t: "Borrar", i: "borrar", rojo: true, h: () => { for (const o of las()) quita(o); } },
+      { t: "Ocultar", i: "ocultar", h: () => { for (const o of las()) { o.oculta = true; situa(o); } elige(null); pintaPanel(); pista("Oculta: se vuelve a ver con su ojo, en la lista de Referencias."); } },
+      { t: "Mover", i: "mover", h: () => empiezaMueve(las(), c) },
+      { t: "Otro igual", i: "otro", h: () => { const n = copiaDe(c, 0, 0); elige(n, false); empiezaMueve([n], n, true); } }];
+  }
+  function itemsCoche() {
+    return [{ t: "Conducir", i: "conducir", h: () => conduce(true) }, { t: "Calcular cómo aparcar", i: "calcular", h: () => { abreMan(true); calculaAparcar(); } }, { t: "Girar 90°", i: "girar", h: () => { mueveC(pose.x, pose.z, pose.g + Math.PI / 2); pintaBarraCoche(); } }, null,
+      { t: "A su sitio", i: "sitio", h: () => { quitaManiobra(); pintaBarraCoche(); } }, null, { t: "Mover", i: "mover", h: () => { eligeCoche(true); dejaHerr(); herr = { tipo: "mueve", nombre: "Mover el coche", coche: true, x0: pose.x, z0: pose.z, g0: pose.g }; pintaHerr(); } }, { t: "Maniobras", i: "maniobras", h: () => abreMan(true) }];
+  }
+  function copiaDe(c, dx, dz) { const antes = callado; callado = true; const n = pon(c.def.id); callado = antes; Object.assign(n.opt, JSON.parse(JSON.stringify(c.opt))); construye(n); n.x = c.x + dx; n.z = c.z + dz; n.y = c.y; n.giro = c.giro; situa(n); etiquetaDe(n); return n; }
+  // -- abrir, pintar y elegir
+  function abreRuleta(e, gesto, forzada) {
+    cierraRuleta(); if (!puedeRuleta()) return;
+    let items = forzada, titulo = "Añadir aquí", p = null;
+    if (!items) {
+      let c = cosas.length ? cosaEn(e) : null; if (c && c.def.id === "suelo_pieza") c = null; apunta(e);      // sobre un suelo trazado se sigue añadiendo, como sobre el suelo de verdad const s = enSuelo(0); p = s ? { x: s.x, z: s.z } : null;
+      if (c) { items = itemsCosa(c); titulo = c.def.nombre; if (!sel.includes(c)) elige(c, false); }
+      else if (cocheListo && puedeManiobrar && cocheEn()) { items = itemsCoche(); titulo = "El coche"; }
+      else { if (!p) return; items = itemsSuelo(); }
+    }
+    const x = Math.max(RR + 96, Math.min(innerWidth - RR - 96, e.clientX)), y = Math.max(RR + 46, Math.min(innerHeight - RR - 46, e.clientY));      // cerca de un borde se aparta lo justo para caber
+    rul = { x, y, p, items, pila: [], titulo, gesto: !!gesto, id: e.pointerId, sobre: -1, t: performance.now() }; pintaRuleta();
+  }
+  function pintaRuleta(sinAnimar) {
+    if (!rul) { ruleta.hidden = true; return; } ruleta.textContent = ""; ruleta.classList.toggle("sale", !sinAnimar); rul.nodos = []; ruleta.hidden = false; ruleta.style.left = rul.x + "px"; ruleta.style.top = rul.y + "px";
+    ruleta.append(el("div", { className: "fondo" }), el("div", { className: "aro" }), el("div", { className: "c", textContent: rul.pila.length ? "‹" : "✕" }), el("div", { className: "tit", textContent: rul.titulo }));
+    rul.items.forEach((it, i) => { if (!it) return; const a = -Math.PI / 2 + i * Math.PI / 4, cx = Math.cos(a), b = el("div", { className: "s" + (it.apagado ? " apagado" : "") + (it.rojo ? " rojo" : "") + (i === rul.sobre ? " on" : "") }); b.innerHTML = icoRul(it.i); b.append(it.t + (it.sub ? " ▸" : ""));
+      b.style.left = (RR * cx).toFixed(1) + "px"; b.style.top = (RR * Math.sin(a)).toFixed(1) + "px"; b.style.transform = "translate(" + (cx > 0.3 ? "-14px" : cx < -0.3 ? "calc(-100% + 14px)" : "-50%") + ", -50%)"; ruleta.append(b); rul.nodos[i] = b; });
+  }
+  function marcaSector(i) { if (!rul || i === rul.sobre) return; const a = rul.nodos && rul.nodos[rul.sobre], b = rul.nodos && rul.nodos[i]; if (a) a.classList.remove("on"); if (b) b.classList.add("on"); rul.sobre = i; }
+  function cierraRuleta() { if (!rul) return; rul = null; ruleta.hidden = true; }
+  function sectorEn(e) { if (!rul) return -1; const dx = e.clientX - rul.x, dy = e.clientY - rul.y; if (Math.hypot(dx, dy) < R_CENTRO) return -1; const i = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 2) % 8 + 8) % 8, it = rul.items[i]; return it && !it.apagado ? i : -1; }
+  function eligeSector(i) {
+    const it = rul && rul.items[i]; if (!it) return;
+    if (it.sub) { rul.pila.push([rul.items, rul.titulo]); rul.items = it.sub; rul.titulo = it.t; rul.sobre = -1; rul.gesto = false; pintaRuleta(); return; }
+    const p = rul.p; cierraRuleta(); it.h(p);
+  }
+  function atrasRuleta() { if (!rul) return; if (rul.pila.length) { const [items, titulo] = rul.pila.pop(); rul.items = items; rul.titulo = titulo; rul.sobre = -1; pintaRuleta(); } else cierraRuleta(); }
+  // -- las herramientas: trazar, pintar una fila de plazas, mover lo que se lleva en el cursor. Siguen puestas hasta Esc o un clic derecho.
+  function usa(h, p) {
+    ultimaRul = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, id: h.id };
+    if (h.tipo === "pieza") { const antes = callado; callado = true; const c = pon(h.id); callado = antes; if (p) { c.x = Math.round(p.x * 20) / 20; c.z = Math.round(p.z * 20) / 20; situa(c); } elige(c, false); return; }
+    dejaHerr(); herr = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, a: null, b: null, ang: fila ? fila.ang : 90, lado: 1, ancho: fila ? fila.ancho : 2.5, largo: fila ? fila.largo : 5 };
+    if (p) { herr.a = puntoHerr(p); herr.b = herr.a; previa(); }      // desde la ruleta, el trazo ya empieza donde se abrió
+    pintaHerr();
+  }
+  function empiezaMueve(lista, ref, nueva) { dejaHerr(); herr = { tipo: "mueve", nombre: "Mover", lista: lista.map((o) => [o, o.x, o.z]), ref, rx: ref.x, rz: ref.z, nueva: !!nueva }; pintaHerr(); }
+  function dejaHerr(cancela) {
+    if (!herr) return; const h = herr; herr = null;
+    if (h.tipo === "mueve" && cancela) { if (h.coche) mueveC(h.x0, h.z0, h.g0); else if (h.nueva) for (const [o] of h.lista) quita(o); else for (const [o, x, z] of h.lista) { o.x = x; o.z = z; situa(o); } }
+    if (h.mandos != null) mandos.enabled = h.mandos; prevG.visible = false; etqHerr.hidden = true; pintaHerr(); pide();
+  }
+  function pintaHerr() {
+    chipHerr.textContent = ""; chipHerr.hidden = !herr; lienzo.style.cursor = herr ? "crosshair" : ""; if (!herr) return;
+    const como = herr.tipo === "mueve" ? "muévelo y haz clic para soltarlo" : herr.tipo === "fila" ? "arrastra la línea donde van (la rueda cambia el ángulo)" : herr.tz && herr.tz[2] && herr.tz[2] !== "pintura" ? "de esquina a esquina: arrastra, o clic y clic" : "de un extremo al otro: arrastra, o clic y clic";
+    chipHerr.append(el("b", { textContent: herr.nombre }), el("span", { textContent: " · " + como + " · Esc o clic derecho para dejarla" }), Object.assign(bt("✕", () => dejaHerr(true)), { className: "mini", title: "Dejar la herramienta" }));
+  }
+  const puntoHerr = (p) => encaja(p.x, p.z, herr && herr.a && (herr.tipo === "fila" || (herr.tz && (!herr.tz[2] || herr.tz[2] === "pintura"))) ? herr.a : null);
+  function plazasDe(f) {                                              // dónde cae cada plaza de una fila: [x, z, giro, ancho, fondo]
+    const dx = f.b[0] - f.a[0], dz = f.b[1] - f.a[1], L = Math.hypot(dx, dz), out = []; if (L < 0.5) return out;
+    const ux = dx / L, uz = dz / L, nx = -uz * f.lado, nz = ux * f.lado, g = Math.atan2(-uz, ux), th = f.ang * Math.PI / 180;
+    if (f.ang === 0) { const n = Math.floor(L / f.largo + 1e-6); for (let i = 0; i < n; i++) { const s = (i + 0.5) * f.largo; out.push([f.a[0] + ux * s + nx * f.ancho / 2, f.a[1] + uz * s + nz * f.ancho / 2, g, f.largo, f.ancho]); } return out; }
+    const paso = f.ancho / Math.sin(th), cola = f.largo * Math.cos(th), fondo = f.largo * Math.sin(th) + f.ancho * Math.cos(th), n = Math.floor((L - cola) / paso + 1e-6);
+    for (let i = 0; i < n; i++) { const s = i * paso + (paso + cola) / 2; out.push([f.a[0] + ux * s + nx * fondo / 2, f.a[1] + uz * s + nz * fondo / 2, g + f.lado * (Math.PI / 2 - th), f.ancho, f.largo]); }
+    return out;
+  }
+  const textoFila = (f, n) => n + (n === 1 ? " plaza" : " plazas") + " " + ANG_FILA.find((q) => q[0] === f.ang)[1] + " · " + num(Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), 1) + " m";
+  function previa(e) {
+    const h = herr; if (!h || !h.a) { prevG.visible = false; etqHerr.hidden = true; return; }
+    const a = h.a, b = h.b || a, dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), pts = []; let texto = "";
+    const marco = (x, z, g, w, f) => { const q = [[-w / 2, -f / 2], [w / 2, -f / 2], [w / 2, f / 2], [-w / 2, f / 2]].map(([lx, lz]) => V3(x + lx * Math.cos(g) + lz * Math.sin(g), YS + 0.03, z - lx * Math.sin(g) + lz * Math.cos(g))); for (let i = 0; i < 4; i++) pts.push(q[i], q[(i + 1) % 4]); };
+    cajaPrev.visible = false;
+    if (h.tipo === "fila") { const ps = plazasDe(h); for (const q of ps) marco(...q); pts.push(V3(a[0], YS + 0.03, a[1]), V3(b[0], YS + 0.03, b[1])); texto = textoFila(h, ps.length); }
+    else if (h.tz[2] === "rect" || h.tz[2] === "suelo") { marco((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, Math.abs(dx), Math.abs(dz)); texto = num(Math.abs(dx), 2) + " × " + num(Math.abs(dz), 2) + " m"; }
+    else { const alto = h.tz[2] === "pintura" ? 0.02 : h.tz[1]; cajaPrev.visible = L > 0.01; cajaPrev.scale.set(Math.max(L, 0.01), alto, h.tz[2] === "pintura" ? 0.12 : 0.15); cajaPrev.position.set((a[0] + b[0]) / 2, YS + alto / 2, (a[1] + b[1]) / 2); cajaPrev.rotation.y = Math.atan2(-dz, dx); texto = num(L, 2) + " m"; }
+    lineasPrev.geometry.dispose(); lineasPrev.geometry = new THREE.BufferGeometry().setFromPoints(pts); prevG.visible = true;
+    etqHerr.textContent = texto; etqHerr.hidden = false; if (e) { etqHerr.style.left = (e.clientX + 16) + "px"; etqHerr.style.top = (e.clientY + 18) + "px"; } pide();
+  }
+  function acabaHerr() {                                              // el trazo se vuelve piezas de verdad; la herramienta sigue puesta para la siguiente
+    const h = herr; if (!h || !h.a || !h.b) return; const a = h.a, b = h.b, dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]), largo = Math.hypot(dx, dz), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, antes = callado; callado = true; let hecho = false;
+    const pared = (x, z, L, g, alto) => { const c = pon("pared"); c.opt.ancho = L; c.opt.fondo = 0.15; c.opt.alto = alto; construye(c); c.x = x; c.z = z; c.y = 0; c.giro = g; situa(c); etiquetaDe(c); return c; };
+    if (h.tipo === "fila") { const ps = plazasDe(h); if (ps.length) { fila = { a, b, lado: h.lado, ang: h.ang, ancho: h.ancho, largo: h.largo, cosas: [], n: ++cuentaFilas }; haceFila(); hecho = true; } }
+    else if (h.tz[2] === "rect") { if (dx >= 0.5 && dz >= 0.5) { const hechas = [[cx, Math.min(a[1], b[1]), dx, 0], [cx, Math.max(a[1], b[1]), dx, 0], [Math.min(a[0], b[0]), cz, dz, Math.PI / 2], [Math.max(a[0], b[0]), cz, dz, Math.PI / 2]].map(([x, z, L, g]) => pared(x, z, L + (g ? 0.15 : 0), g, h.tz[1])); agrupa(hechas, "Habitación " + (++cuentaHab)); elige(null); for (const c of hechas) elige(c, true); hecho = true; } }
+    else if (h.tz[2] === "suelo") { if (dx >= 0.3 && dz >= 0.3) { const c = pon("suelo_pieza"); c.opt.ancho = dx; c.opt.fondo = dz; c.opt.textura = texSueloEd; construye(c); c.x = cx; c.z = cz; c.y = 0.004; c.giro = 0; situa(c); elige(c, false); hecho = true; } }
+    else if (h.tz[2] === "pintura") { if (largo >= 0.2) { const c = pon("suelo_pieza"); c.opt.ancho = largo; c.opt.fondo = 0.12; c.opt.alto = 0.01; c.opt.textura = ""; c.opt.color = "#f4f4f0"; construye(c); c.x = cx; c.z = cz; c.y = 0.006; c.giro = Math.atan2(-(b[1] - a[1]), b[0] - a[0]); situa(c); etiquetaDe(c); elige(c, false); hecho = true; } }
+    else if (largo >= 0.2) { const c = pared(cx, cz, largo, Math.atan2(-(b[1] - a[1]), b[0] - a[0]), h.tz[1]); elige(c, false); hecho = true; }
+    callado = antes; h.a = null; h.b = null; prevG.visible = false; etqHerr.hidden = true; if (hecho) pintaPanel(); pintaBarraFila(); pide();
+  }
+  function haceFila() {                                               // pone (o rehace) las plazas de la fila que se está retocando
+    if (!fila) return; const antes = callado; callado = true; for (const c of fila.cosas) if (cosas.includes(c)) quita(c); fila.cosas = [];
+    for (const [x, z, g, w, f] of plazasDe(fila)) { const c = pon("plaza"); c.opt.ancho = w; c.opt.fondo = f; construye(c); c.x = x; c.z = z; c.giro = g; situa(c); etiquetaDe(c); fila.cosas.push(c); }
+    if (fila.cosas.length) agrupa(fila.cosas, "Fila de plazas " + fila.n); callado = antes; elige(null); pintaPanel(); pintaBarraFila(); pide();
+  }
+  function pintaBarraFila() {
+    barraFila.textContent = ""; if (fila) fila.cosas = fila.cosas.filter((c) => cosas.includes(c)); if (!fila || !fila.cosas.length) { fila = fila && fila.cosas.length ? fila : null; barraFila.hidden = true; return; } barraFila.hidden = false;
+    const f = fila, ia = ANG_FILA.findIndex((q) => q[0] === f.ang), [ra, oa] = deslizador(2, 3.6, 0.05, f.ancho, (x) => { f.ancho = x; }, (x) => num(x, 2) + " m"), [rl, ol] = deslizador(4, 7, 0.1, f.largo, (x) => { f.largo = x; }, (x) => num(x, 1) + " m");
+    ra.addEventListener("change", haceFila); rl.addEventListener("change", haceFila);
+    barraFila.append(el("b", { textContent: textoFila(f, f.cosas.length) }),
+      Object.assign(bt("⇄ Lado", () => { f.lado = -f.lado; haceFila(); }), { title: "Pasar las plazas al otro lado de la línea" }),
+      Object.assign(bt("Ángulo", () => { f.ang = ANG_FILA[(ia + 1) % ANG_FILA.length][0]; haceFila(); }), { title: "Batería, espiga a 60°, espiga a 45° o en línea" }),
+      el("span", { textContent: "Ancho" }), ra, oa, el("span", { textContent: "Largo" }), rl, ol,
+      Object.assign(bt("Otra enfrente", () => { const th = f.ang * Math.PI / 180, fondo = f.ang === 0 ? f.ancho : f.largo * Math.sin(th) + f.ancho * Math.cos(th), pasillo = f.ang === 90 ? 5.5 : f.ang === 0 ? 3.5 : 4.5, dx = f.b[0] - f.a[0], dz = f.b[1] - f.a[1], L = Math.hypot(dx, dz), nx = -dz / L * f.lado, nz = dx / L * f.lado, d = 2 * fondo + pasillo;
+        fila = { a: [f.a[0] + nx * d, f.a[1] + nz * d], b: [f.b[0] + nx * d, f.b[1] + nz * d], lado: -f.lado, ang: f.ang, ancho: f.ancho, largo: f.largo, cosas: [], n: ++cuentaFilas }; haceFila(); }), { title: "Otra fila igual al otro lado de un pasillo" }),
+      Object.assign(bt("✓", () => { fila = null; pintaBarraFila(); }), { className: "mini", title: "Hecho: dejar la fila así" }));
+  }
+  // -- ratón, dedo y teclado
+  const sueloDe = (e) => { apunta(e); const s = enSuelo(0); return s ? { x: s.x, z: s.z } : null; };
+  lienzo.addEventListener("pointerenter", () => { encimaLienzo = true; }); lienzo.addEventListener("pointerleave", () => { encimaLienzo = false; });
+  window.addEventListener("pointerdown", (e) => {
+    if (rul) {                                                      // con la ruleta abierta, cualquier pulsación es suya
+      if (rul.gesto && e.pointerId === rul.id) return; e.stopImmediatePropagation(); e.preventDefault();
+      if (e.button === 2) { cierraRuleta(); return; }
+      const d = Math.hypot(e.clientX - rul.x, e.clientY - rul.y), i = sectorEn(e); if (d < R_CENTRO) atrasRuleta(); else if (i >= 0 && d < RR + 150) eligeSector(i); else cierraRuleta(); return;
+    }
+    if (e.target !== lienzo) return;
+    if (e.button === 2) {
+      dcho = { x: e.clientX, y: e.clientY, id: e.pointerId, alt: e.altKey };
+      if (e.altKey && puedeRuleta() && !herr) { e.stopImmediatePropagation(); e.preventDefault(); abreRuleta(e, true); }      // vía rápida: sale ya, se tira hacia el sector y se suelta
+      return;
+    }
+    if (e.button !== 0) return;
+    if (e.pointerType === "touch" && !herr && e.isPrimary && puedeRuleta()) { clearTimeout(largoT && largoT.t); const q = { x: e.clientX, y: e.clientY, id: e.pointerId, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY };      // en el móvil, mantener el dedo quieto abre la ruleta
+      q.t = setTimeout(() => { if (largoT !== q || arr) return; largoT = null; abreRuleta(q, true); if (rul) { rul.mandos = mandos.enabled; mandos.enabled = false; if (navigator.vibrate) navigator.vibrate(12); } }, 480); largoT = q; }
+    if (!herr) return;
+    const p = sueloDe(e); if (!p) return; e.stopImmediatePropagation(); e.preventDefault();
+    if (herr.tipo === "mueve") { const h = herr; herr = null; pintaHerr(); if (!h.coche) { for (const [o] of h.lista) acopla(o); pintaPanel(); } return; }      // un clic suelta lo que se llevaba
+    herr.pid = e.pointerId; herr.mandos = mandos.enabled; mandos.enabled = false; try { lienzo.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+    const q = puntoHerr(p); if (!herr.a) { herr.a = q; herr.b = q; herr.abajo = { x: e.clientX, y: e.clientY }; previa(e); } else { herr.b = q; herr.abajo = null; acabaHerr(); }
+  }, true);
+  window.addEventListener("pointermove", (e) => {
+    if (largoT && e.pointerId === largoT.id && Math.hypot(e.clientX - largoT.x, e.clientY - largoT.y) > 8) { clearTimeout(largoT.t); largoT = null; }
+    if (rul) { marcaSector(sectorEn(e)); return; }
+    if (!herr || (e.target !== lienzo && e.pointerId !== herr.pid)) return;
+    const p = sueloDe(e); if (!p) return;
+    if (herr.tipo === "mueve") { const x = Math.round(p.x * 20) / 20, z = Math.round(p.z * 20) / 20; if (herr.coche) mueveC(x, z, pose.g); else for (const [o, x0, z0] of herr.lista) { o.x = x0 + x - herr.rx; o.z = z0 + z - herr.rz; situa(o); } return; }
+    if (herr.a) { herr.b = puntoHerr(p); previa(e); }
+  }, true);
+  window.addEventListener("pointerup", (e) => {
+    if (largoT && e.pointerId === largoT.id) { clearTimeout(largoT.t); largoT = null; }
+    if (rul && rul.gesto && (e.pointerId === rul.id || e.button === 2)) {                        // se suelta el gesto: en un sector se elige; en el centro la ruleta se queda abierta para elegir con un clic
+      if (rul.mandos != null) { mandos.enabled = rul.mandos; rul.mandos = null; } rul.gesto = false; const i = sectorEn(e); if (i >= 0) eligeSector(i); dcho = null; return;
+    }
+    if (e.button === 2 && dcho && e.pointerId === dcho.id) { const d = dcho; dcho = null; if (d.alt || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;      // arrastró: era desplazar la vista, como siempre
+      if (herr) { dejaHerr(true); pista("Herramienta dejada"); return; } if (puedeRuleta()) abreRuleta(e, false); return; }
+    if (!herr || e.pointerId !== herr.pid) return; herr.pid = null; if (herr.mandos != null) { mandos.enabled = herr.mandos; herr.mandos = null; }
+    if (herr.a && herr.abajo && Math.hypot(e.clientX - herr.abajo.x, e.clientY - herr.abajo.y) > 8) acabaHerr(); else if (herr) herr.abajo = null;      // arrastrando, al soltar se acaba; con un clic, se espera al segundo clic
+  }, true);
+  lienzo.addEventListener("wheel", (e) => { if (!herr || herr.tipo !== "fila" || !herr.a) return; e.preventDefault(); e.stopImmediatePropagation(); const i = ANG_FILA.findIndex((q) => q[0] === herr.ang); herr.ang = ANG_FILA[(i + (e.deltaY > 0 ? 1 : ANG_FILA.length - 1)) % ANG_FILA.length][0]; previa(e); }, { capture: true, passive: false });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Alt" && (encimaLienzo || rul)) { e.preventDefault(); return; }      // que Alt no se lleve el foco al menú del navegador
+    if (e.key !== "Escape") return;
+    if (rul) { e.stopImmediatePropagation(); atrasRuleta(); } else if (herr) { e.stopImmediatePropagation(); if (herr.a && herr.tipo !== "mueve") { herr.a = null; herr.b = null; previa(); } else dejaHerr(true); }
+  }, true);
+  window.addEventListener("keyup", (e) => { if (e.key === "Alt" && (encimaLienzo || rul)) e.preventDefault(); }, true);
+  if (MOVIL) { const mas = Object.assign(bt("+", () => { const c = sel.length === 1 && !sel[0].fija ? sel[0] : null, q = { clientX: innerWidth / 2, clientY: innerHeight * 0.45, pointerId: -1 };      // en el móvil, un botón a la vista abre la misma ruleta
+      abreRuleta(q, false, c ? itemsCosa(c) : itemsSuelo()); if (rul) { rul.titulo = c ? c.def.nombre : "Añadir"; rul.p = c ? null : { x: mandos.target.x / M, z: mandos.target.z / M }; pintaRuleta(); } }), { className: "mas", title: "Añadir cosas (o acciones sobre lo elegido)" });
+    const z = document.getElementById("refZoom"); if (z) z.prepend(mas); }
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
+#refRuleta { position: fixed; z-index: 60; width: 0; height: 0; user-select: none; -webkit-user-select: none; touch-action: none; font-family: inherit; }
+#refRuleta[hidden] { display: none; }
+#refRuleta .fondo { position: fixed; inset: 0; }
+#refRuleta .aro { position: absolute; left: -${RR}px; top: -${RR}px; width: ${2 * RR}px; height: ${2 * RR}px; border-radius: 50%; border: 1px dashed rgba(255, 255, 255, 0.2); background: radial-gradient(circle, rgba(16, 19, 22, 0.55) 0, rgba(16, 19, 22, 0.25) 70%, rgba(16, 19, 22, 0) 100%); pointer-events: none; }
+#refRuleta.sale .aro, #refRuleta.sale .s { animation: refRulSale 0.1s ease-out; }
+#refRuleta .c { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #14171a; border: 2px solid var(--acento, #ffb224); color: var(--acento, #ffb224); font-size: 16px; pointer-events: none; }
+#refRuleta .tit { position: absolute; left: -90px; top: 28px; width: 180px; text-align: center; font-size: 11px; color: rgba(232, 237, 242, 0.75); pointer-events: none; text-shadow: 0 1px 2px #000; }
+#refRuleta .s svg { width: 17px; height: 17px; flex: none; opacity: 0.92; }
+#refRuleta .s { position: absolute; display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 7px 13px 7px 10px; border-radius: 18px; background: rgba(24, 28, 32, 0.97); border: 1.5px solid rgba(255, 255, 255, 0.24); color: #e9eef2; font-size: 14px; font-weight: 600; line-height: 1.1; pointer-events: none; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); }
+#refRuleta .s.on { background: var(--acento, #ffb224); border-color: var(--acento, #ffb224); color: #14171a; }
+#refRuleta .s.rojo { border-color: rgba(255, 99, 99, 0.7); } #refRuleta .s.rojo.on { background: #ff6363; border-color: #ff6363; }
+#refRuleta .s.apagado { opacity: 0.35; }
+@keyframes refRulSale { from { opacity: 0.3; scale: 0.8; } }
+#refHerr { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); z-index: 14; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 16px; background: rgba(20, 23, 26, 0.9); border: 1px solid var(--acento, #ffb224); color: #e9eef2; font-size: 12.5px; }
+#refHerr[hidden], #refTrazoEtq[hidden], #refFila[hidden] { display: none; } #refHerr b { color: var(--acento, #ffb224); white-space: nowrap; } #refHerr button { min-height: 0; min-width: 0; padding: 2px 8px; }
+#refTrazoEtq { position: fixed; z-index: 15; padding: 3px 8px; border-radius: 9px; background: var(--acento, #ffb224); color: #14171a; font-size: 12.5px; font-weight: 700; pointer-events: none; white-space: nowrap; }
+#refFila { position: fixed; left: 50%; bottom: 172px; transform: translateX(-50%); z-index: 14; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border-radius: 14px; background: rgba(20, 23, 26, 0.92); border: 1px solid var(--acento, #ffb224); color: #e9eef2; font-size: 12.5px; }
+#refFila b { color: var(--acento, #ffb224); } #refFila button { min-height: 0; min-width: 0; padding: 4px 9px; } #refFila input[type=range] { width: 74px; margin: 0; accent-color: var(--acento, #ffb224); } #refFila output { min-width: 5ch; }
+#refZoom button.mas { background: var(--acento, #ffb224); color: #14171a; border-color: var(--acento, #ffb224); font-weight: 700; }
+body.refConduce #refHerr, body.refConduce #refFila { display: none; }
+.refV p.vered { margin: 6px 0; padding: 7px 9px; border-radius: 9px; font-size: 12.5px; line-height: 1.35; } .refV p.vered.si { background: rgba(79, 208, 138, 0.14); border: 1px solid rgba(79, 208, 138, 0.6); } .refV p.vered.no { background: rgba(255, 99, 99, 0.12); border: 1px solid rgba(255, 99, 99, 0.6); }
+@media (pointer: coarse), (max-width: 700px) { #refFila { bottom: max(208px, calc(var(--refHoja, 0px) + 100px)); } #refHerr { top: 140px; } }
+` }));
+  // ---------- Simulación: lo de montar, medir, conducir y el móvil va dentro; fuera queda el visor de siempre ----------
+  const botonSim = Object.assign(document.createElement("button"), { type: "button", id: "refSim", textContent: "Simulación", title: "Montar un sitio (paredes, plazas, vehículos, personas…), conducir el coche y calcular si cabe" });
+  const botonSale = Object.assign(document.createElement("button"), { type: "button", id: "refSimSale", textContent: "‹ Salir", title: "Volver al visor; lo montado se queda en la escena" });
+  v.botones.append(botonSim); v.botones.prepend(botonSale);
+  function simulacion(si) {
+    if (si === document.body.classList.contains("refSim")) return; document.body.classList.toggle("refSim", si);
+    if (si) { cuadriculaPrimeraVez(); pista(MOVIL ? "Simulación: mantén el dedo en el suelo (o toca «+») para añadir cosas ahí." : "Simulación: clic derecho en el suelo para añadir cosas ahí mismo; sobre una pieza, para cambiarla."); }
+    else { cierraRuleta(); dejaHerr(true); fila = null; pintaBarraFila(); if (!panel.hidden) abre(false); if (!panelEd.hidden) abreEd(false); if (botonMan && botonMan.getAttribute("aria-pressed") === "true") abreMan(false); elige(null); }
+    pide();
+  }
+  botonSim.addEventListener("click", () => simulacion(true)); botonSale.addEventListener("click", () => simulacion(false));
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
+body:not(.refSim) :is(#refBoton, #refMedidas, #refCuadricula, #refEdicion, #refConducir, #refManiobras, #mandoBoton, #refSimSale), body:not(.refSim) #refZoom .mas { display: none !important; }
+body.refSim #vistas > :not(#refBoton, #refMedidas, #refCuadricula, #refEdicion, #refConducir, #refManiobras, #mandoBoton, #refSimSale) { display: none !important; }
+#refSim { border-color: var(--acento, #ffb224); } #refSimSale { color: var(--acento, #ffb224); }
+.refV .mem small.mal { color: #ff8a8a; }
+@media (orientation: landscape) and (max-height: 520px) {
+  #abajo { left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; padding: 0 58px 6px 112px !important; justify-content: flex-end !important; pointer-events: none; }
+  #abajo > * { pointer-events: auto; }
+  #vistas { flex-direction: row !important; flex-wrap: wrap !important; justify-content: center; gap: 5px !important; }
+  #vistas button { min-height: 34px !important; padding: 5px 10px !important; font-size: 13px; }
+  #refPalanca { bottom: 8px; left: 10px; }
+  #refZoom { bottom: 8px; right: 8px; gap: 5px; } #refZoom button { width: 38px; height: 38px; }
+}
+` }));
+  { const q = new URLSearchParams(location.search); if (q.has("sim") || q.has("medidas") || q.has("ref") || q.has("mandolocal")) simulacion(true); }
   if (new URLSearchParams(location.search).has("medidas")) medidas(true);
   const pre = new URLSearchParams(location.search).get("ref");     // ?ref=hombre,mujer,maleta_cabina pone esas referencias al cargar
   if (pre != null) { abre(true); for (const id of pre.split(",")) if (id) pon(id); }
   cocheListo = true;
-  return { conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
+  return { simulacion, abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
 }
