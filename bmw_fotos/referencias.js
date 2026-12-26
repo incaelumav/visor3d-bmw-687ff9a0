@@ -1230,14 +1230,35 @@ export async function iniciaReferencias(v) {
   const TRAZOS = [["Pared", 2.5], ["Muro bajo", 1], ["Bordillo", 0.14], ["Habitación", 2.5, "rect"], ["Suelo", 0.02, "suelo"]];      // el tercer dato: lo que se traza es un rectángulo
   let iman = true, texSueloEd = "floor_tiles_06", cuentaHab = 0;   // imán: los trazos y las piezas se acoplan a los extremos de otras paredes, a la cuadrícula y a los ángulos de 45°
   const extremos = (sin) => { const ps = []; for (const c of cosas) if ((c.def.id === "pared" || c.def.id === "bordillo") && !(sin && sin.includes(c))) { const h = c.opt.ancho / 2, cg = Math.cos(c.giro), sg = Math.sin(c.giro); ps.push([c.x + h * cg, c.z - h * sg], [c.x - h * cg, c.z + h * sg]); } return ps; };
+  const esMuro = (c) => c.def.id === "pared" || c.def.id === "bordillo";
+  const medios = (sin) => { const ps = []; for (const c of cosas) if (esMuro(c) && !(sin && sin.includes(c))) ps.push([c.x, c.z]); return ps; };      // la mitad de cada pared: para sacar otra en T
+  const puntasDe = (o) => { const h = o.opt.ancho / 2, cg = Math.cos(o.giro), sg = Math.sin(o.giro); return [[o.x + h * cg, o.z - h * sg], [o.x - h * cg, o.z + h * sg]]; };
+  // Una pared unida por una punta a otra (a su esquina o a su mitad) gira sobre ese punto, como una puerta sobre su bisagra, y se ve el ángulo que forman.
+  function pivoteDe(o) {
+    if (!o || !esMuro(o)) return null;
+    for (const m of puntasDe(o)) for (const c of cosas) { if (c === o || !esMuro(c) || c.oculta) continue; const ps = puntasDe(c); for (let i = 0; i < 3; i++) { const p = i < 2 ? ps[i] : [c.x, c.z]; if (Math.hypot(p[0] - m[0], p[1] - m[1]) < 0.03) return { x: m[0], z: m[1], con: c, medio: i === 2 }; } }
+    return null;
+  }
+  let arcoGiro = null, arcoT = 0;
+  function giraSobre(o, P, d) {
+    const dx = o.x - P.x, dz = o.z - P.z, co = Math.cos(d), si = Math.sin(d); o.x = P.x + dx * co + dz * si; o.z = P.z - dx * si + dz * co; o.giro += d; situa(o);
+    const lejos = puntasDe(P.con).sort((p, q) => Math.hypot(q[0] - P.x, q[1] - P.z) - Math.hypot(p[0] - P.x, p[1] - P.z))[0], a1 = Math.atan2(o.z - P.z, o.x - P.x);
+    let a2 = Math.atan2(lejos[1] - P.z, lejos[0] - P.x), dif = Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2));
+    if (P.medio && Math.abs(dif) > Math.PI / 2) { a2 += Math.PI; dif = Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2)); }      // en una T se da el ángulo con el lado más cercano
+    const pts = [V3(P.x, YS + 0.03, P.z)]; for (let i = 0; i <= 24; i++) { const a = a2 + dif * i / 24; pts.push(V3(P.x + 0.7 * Math.cos(a), YS + 0.03, P.z + 0.7 * Math.sin(a))); } pts.push(V3(P.x, YS + 0.03, P.z));
+    if (!arcoGiro) { arcoGiro = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffb224, depthTest: false, transparent: true })); arcoGiro.renderOrder = 999; arcoGiro.raycast = () => {}; arcoGiro.frustumCulled = false; raiz.add(arcoGiro); }
+    arcoGiro.geometry.setFromPoints(pts); arcoGiro.visible = true; clearTimeout(arcoT); arcoT = setTimeout(() => { arcoGiro.visible = false; pide(); }, 2500);
+    const gr = Math.round(Math.abs(dif) * 180 / Math.PI); pista("Ángulo con la otra pared: " + gr + "°"); pide(); return gr;
+  }
   const encaja = (x, z, desde, sin) => {
     if (!iman) return [Math.round(x * 100) / 100, Math.round(z * 100) / 100];
     for (const p of extremos(sin)) if (Math.hypot(p[0] - x, p[1] - z) < 0.3) return p;
+    for (const p of medios(sin)) if (Math.hypot(p[0] - x, p[1] - z) < 0.3) return p;
     if (desde) { const dx = x - desde[0], dz = z - desde[1], L = Math.hypot(dx, dz), a = Math.atan2(dz, dx), a45 = Math.round(a / (Math.PI / 4)) * Math.PI / 4;      // casi recto o casi a 45°: se endereza
       if (L > 0.3 && Math.abs(a - a45) < 0.12) { const L2 = Math.round(L * 10) / 10; return [Math.round((desde[0] + L2 * Math.cos(a45)) * 100) / 100, Math.round((desde[1] + L2 * Math.sin(a45)) * 100) / 100]; } }
     return [Math.round(x * 10) / 10, Math.round(z * 10) / 10]; };
   function acopla(o) {                                              // al mover una pared, sus extremos se pegan a los de las otras si quedan cerca
-    if (!iman || (o.def.id !== "pared" && o.def.id !== "bordillo")) return; const h = o.opt.ancho / 2, cg = Math.cos(o.giro), sg = Math.sin(o.giro), otros = extremos([o]); let mejor = null;
+    if (!iman || (o.def.id !== "pared" && o.def.id !== "bordillo")) return; const h = o.opt.ancho / 2, cg = Math.cos(o.giro), sg = Math.sin(o.giro), otros = extremos([o]).concat(medios([o])); let mejor = null;
     for (const m of [[o.x + h * cg, o.z - h * sg], [o.x - h * cg, o.z + h * sg]]) for (const p of otros) { const d = Math.hypot(p[0] - m[0], p[1] - m[1]); if (d < 0.35 && (!mejor || d < mejor[0])) mejor = [d, p[0] - m[0], p[1] - m[1]]; }
     if (mejor) { o.x += mejor[1]; o.z += mejor[2]; }
   }      // al extremo de otra pared si está cerca; si no, a los 10 cm
@@ -1384,7 +1405,9 @@ export async function iniciaReferencias(v) {
       const a = aroDe(), p = enSuelo(a.y), px = a.x + a.r * Math.cos(a.g), pz = a.z - a.r * Math.sin(a.g);
       if (p && Math.hypot(p.x - px, p.z - pz) < a.rp * (e.pointerType === "touch" ? 3.2 : 2)) {
         e.stopImmediatePropagation(); e.preventDefault(); try { lienzo.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
-        arr = { c: elegida, coche: cocheSel && !sel.length, gira: true, cx: a.x, cz: a.z, y: a.y, ang: a.g, id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false; return;
+        arr = { c: elegida, coche: cocheSel && !sel.length, gira: true, cx: a.x, cz: a.z, y: a.y, ang: a.g, id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false;
+        if (!arr.coche && sel.length < 2) { const P = pivoteDe(elegida); if (P) { arr.pivote = P; arr.cx = P.x; arr.cz = P.z; } }      // unida a otra pared: gira sobre la unión
+        return;
       }
     }
     const c = cosas.length ? cosaEn(e) : null; if (!c) {
@@ -1420,7 +1443,7 @@ export async function iniciaReferencias(v) {
       const c = arr.c, cg = Math.cos(c.giro), sg = Math.sin(c.giro), lx = (p.x - c.x) * cg - (p.z - c.z) * sg, lz = (p.x - c.x) * sg + (p.z - c.z) * cg;
       c.opt[arr.tira === 0 ? "ancho" : "fondo"] = Math.max(0.02, Math.min(30, Math.round(2 * Math.abs(arr.tira === 0 ? lx : lz) * 100) / 100)); arr.movido = true; construye(c); situa(c); etiquetaDe(c); return;
     }
-    if (arr.gira) { if (Math.hypot(p.x - arr.cx, p.z - arr.cz) > 0.02) { const ang = Math.atan2(-(p.z - arr.cz), p.x - arr.cx); let d = ang - arr.ang; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; arr.ang = ang; arr.movido = true; d = imanCuartos(arr, d, arr.coche ? pose.g : sel.length > 1 ? giroSel : (sel[0] || elegida || { giro: 0 }).giro, e.altKey); if (Math.abs(d) < 1e-9) return; if (arr.coche) colocaCoche(pose.x, pose.z, (pose.g + d) * 180 / Math.PI, true); else giraSel(d); } return; }
+    if (arr.gira) { if (Math.hypot(p.x - arr.cx, p.z - arr.cz) > 0.02) { const ang = Math.atan2(-(p.z - arr.cz), p.x - arr.cx); let d = ang - arr.ang; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; arr.ang = ang; arr.movido = true; d = imanCuartos(arr, d, arr.coche ? pose.g : sel.length > 1 ? giroSel : (sel[0] || elegida || { giro: 0 }).giro, e.altKey); if (Math.abs(d) < 1e-9) return; if (arr.coche) colocaCoche(pose.x, pose.z, (pose.g + d) * 180 / Math.PI, true); else if (arr.pivote) giraSobre(sel[0] || elegida, arr.pivote, d); else giraSel(d); } return; }
     if (arr.coche) { arr.movido = true; colocaCoche(arr.x0 + p.x - arr.px, arr.z0 + p.z - arr.pz, pose.g * 180 / Math.PI, true); return; }
     const lim = Math.max(OBJ.largo, 6) * 4, dx = p.x - arr.px, dz = p.z - arr.pz; arr.movido = true;
     for (const [o, x0, z0] of arr.ini) { o.enMaletero = false; o.x = Math.max(-lim, Math.min(lim, x0 + dx)); o.z = Math.max(-lim, Math.min(lim, z0 + dz)); if (arr.ini.length === 1) acopla(o); situa(o); }
@@ -2686,5 +2709,5 @@ body.refSim #vistas > :not(#refBoton, #refMedidas, #refCuadricula, #refEdicion, 
   const pre = new URLSearchParams(location.search).get("ref");     // ?ref=hombre,mujer,maleta_cabina pone esas referencias al cargar
   if (pre != null) { abre(true); for (const id of pre.split(",")) if (id) pon(id); }
   cocheListo = true;
-  return { reproduciendo: () => !!repro, pose: () => pose, planoPant: (x, z) => { const r = lienzoPlano.getBoundingClientRect(), k = r.width / lienzoPlano.width; return [r.left + (lienzoPlano.width / 2 + (x - planoC[0]) * planoEsc) * k, r.top + (lienzoPlano.height / 2 + (z - planoC[1]) * planoEsc) * k]; }, mapaEn: (lat, lon, lado) => { Object.assign(mapaDatos, { lat, lon, lado: lado || 60, x: 0, z: 0, giro: 0, texto: lat + ", " + lon }); return cargaMapa(); }, quitaMapa: () => quitaMapa(true), hayMapa: () => !!mapa, simulacion, desplazaVista, deshace, duplica: (c) => copiaDe(c, 0.6, 0.6), abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), controlMan, estadoMan, miniaturaDe: (id) => { const d = CATALOGO.find((q) => q.id === id); return d && d.forma !== "modelo" ? miniatura(d) : ""; }, listaCotas: () => [...new Set(cotas.map((c) => c.nom))].map((n) => ({ nom: n, oc: cotasOcultas.has(n) ? 1 : 0 })), ponCota: (nom, si) => { if (nom === "*") cotasOcultas.clear(); else if (si) cotasOcultas.delete(nom); else cotasOcultas.add(nom); rehaceCotas(); }, CUAD, duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
+  return { reproduciendo: () => !!repro, pose: () => pose, planoPant: (x, z) => { const r = lienzoPlano.getBoundingClientRect(), k = r.width / lienzoPlano.width; return [r.left + (lienzoPlano.width / 2 + (x - planoC[0]) * planoEsc) * k, r.top + (lienzoPlano.height / 2 + (z - planoC[1]) * planoEsc) * k]; }, mapaEn: (lat, lon, lado) => { Object.assign(mapaDatos, { lat, lon, lado: lado || 60, x: 0, z: 0, giro: 0, texto: lat + ", " + lon }); return cargaMapa(); }, quitaMapa: () => quitaMapa(true), hayMapa: () => !!mapa, simulacion, desplazaVista, deshace, duplica: (c) => copiaDe(c, 0.6, 0.6), abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), controlMan, estadoMan, pivoteDe, giraSobre, encaja, acopla, miniaturaDe: (id) => { const d = CATALOGO.find((q) => q.id === id); return d && d.forma !== "modelo" ? miniatura(d) : ""; }, listaCotas: () => [...new Set(cotas.map((c) => c.nom))].map((n) => ({ nom: n, oc: cotasOcultas.has(n) ? 1 : 0 })), ponCota: (nom, si) => { if (nom === "*") cotasOcultas.clear(); else if (si) cotasOcultas.delete(nom); else cotasOcultas.add(nom); rehaceCotas(); }, CUAD, duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
 }
