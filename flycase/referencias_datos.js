@@ -117,6 +117,7 @@ export const COSAS = [
   { id: "sombrilla", cat: "varios", nombre: "Sombrilla", medida: "1,60 m de ancho, 1,95 de alto", forma: "sombrilla", opt: { alto: 1.95, ancho: 1.6 }, nota: "Sombrilla de playa de 160 cm de diámetro (Decathlon); la altura es una cifra típica." },
   // A medida
   { id: "mueble", cat: "medida", nombre: "Bulto a medida", medida: "caja, cuña, cilindro…", forma: "mueble", aMedida: true, opt: { ancho: 0.8, fondo: 0.4, alto: 0.9 } },
+  { id: "cinta", cat: "medida", nombre: "Medida", medida: "cinta métrica, 2 m", forma: "cinta", opt: { ancho: 2, color: "#ffd24a", estiloM: "cota" }, nota: "Cinta métrica: se cogen sus extremos y se llevan adonde haga falta. En Simulación, clic derecho en el suelo y «Medir» la traza entre dos puntos." },
   { id: "suelo_pieza", cat: "medida", nombre: "Suelo", medida: "4 × 4 m", forma: "mueble", aMedida: true, opt: { ancho: 4, fondo: 4, alto: 0.02, color: "#8f979e", macizo: true, textura: "floor_tiles_06" } },
   { id: "techo", cat: "medida", nombre: "Techo plano", medida: "4 × 4 m, a 2,5 m", forma: "mueble", aMedida: true, alza: 2.5, opt: { ancho: 4, fondo: 4, alto: 0.15, color: "#aab2b9", macizo: true } },
   { id: "tejado", cat: "medida", nombre: "Tejado a dos aguas", medida: "4 × 4 m, sube 1,2 m", forma: "mueble", aMedida: true, alza: 2.5, opt: { ancho: 4, fondo: 4, alto: 1.2, figura: "tejado", color: "#b5654a", macizo: true, textura: "clay_roof_tiles" } },
