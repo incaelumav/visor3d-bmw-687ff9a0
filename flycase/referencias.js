@@ -72,6 +72,8 @@ const ESTILO = `
 #refMenu button:hover { background: rgba(255, 255, 255, 0.08); } #refMenu button.quita { color: #ff8a80; }
 .refPalo { position: absolute; left: 0; top: 0; height: 1px; background: rgba(255, 178, 36, 0.75); transform-origin: 0 50%; pointer-events: none; } .refPalo[hidden] { display: none; }
 .refEtq.elegida { border-color: var(--acento); }
+.refMas { position: absolute; left: 0; top: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1.5px solid var(--acento); background: rgba(20, 23, 26, 0.92); color: var(--acento); font: 700 18px/1 var(--cuerpo); cursor: pointer; pointer-events: auto; }
+.refMas:hover { background: var(--acento); color: #14171a; }
 #refBola { position: fixed; right: 12px; top: 44px; z-index: 13; width: 136px; height: 136px; touch-action: none; user-select: none; -webkit-user-select: none; }
 #refBola canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 #refBola .cab { position: absolute; left: 0; top: 0; width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 13px; color: rgba(232, 237, 242, 0.4); cursor: move; border-radius: 6px; }
@@ -1578,7 +1580,9 @@ export async function iniciaReferencias(v) {
     if (e.shiftKey || e.ctrlKey || e.metaKey) { elige(c, true); recienArrastrado = performance.now(); return; }      // con Mayús o Ctrl: se suma a la selección (o se quita)
     try { lienzo.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
     if (!sel.includes(c)) elige(c); else if (elegida !== c) { elegida = c; pintaPanel(); }
-    arr = { c, y: yDe(c), px: p.x, pz: p.z, ini: sel.filter((o) => !o.fija).map((o) => [o, o.x, o.z]), id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false;
+    let cc = c;
+    if (e.altKey) { const de = sel.filter((o) => !o.fija), hechas = de.map((o) => copiaDe(o, 0, 0)); cc = hechas[de.indexOf(c)] || hechas[0] || c; if (hechas.length) { elige(null); for (const o of hechas) elige(o, true); elegida = cc; pintaPanel(); pista(hechas.length > 1 ? "Copias: suéltalas donde quieras" : "Copia: suéltala donde quieras"); } }      // con Alt: el original se queda y lo que se arrastra es una copia
+    arr = { c: cc, y: yDe(cc), px: p.x, pz: p.z, ini: sel.filter((o) => !o.fija).map((o) => [o, o.x, o.z]), id: e.pointerId, mandos: mandos.enabled, movido: false }; mandos.enabled = false;
   }, true);
   window.addEventListener("pointermove", (e) => {
     if (!arr || e.pointerId !== arr.id) return; apunta(e);
@@ -2562,6 +2566,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     if (cuadro) cuadro.visible = conCuadro;
     if (edificios.length) { const cz = camara.position.z / M, alto = camara.position.y / M > 22; for (const e of edificios) e.g.visible = alto || (e.lado > 0 ? cz < e.z : cz > e.z); }
     for (const c of cosas) { const ver = !c.oculta && (c === elegida || c.previa || c.toca || (conMedidas && !c.deEscena)) && !c.def.suelo && c.def.forma !== "cinta"; c.etq.classList.toggle("choca", !!c.toca); c.etq.classList.toggle("previa", !!c.previa); if (ver) { const tx = (c.toca ? "Toca · " : "") + c.def.nombre + " · " + medidaDe(c); if (c.etq.textContent !== tx) { c.etq.textContent = tx; c.etq._w = 0; } } c.etq.classList.toggle("elegida", c === elegida); ponEtq(c.etq, c.x, c.y + c.caja.max.y + (OBJ.largo > 2.5 ? 0.14 : 0.07), c.z, ver); }
+    ponMasPared();
     const cg = Math.cos(pose.g), sg = Math.sin(pose.g);          // las cotas van con el coche cuando se mueve
     for (const c of cotas) { if (conMedidas && !(c.oculta && c.e.style.opacity !== "0")) ponEtq(c.e, pose.x + c.p.x * cg + c.p.z * sg, c.p.y, pose.z - c.p.x * sg + c.p.z * cg, !c.oculta || !c.l || c.l.visible); else c.e.hidden = true; }
     const verEjes = (!!maniobra && maniobra.tipo !== "colocado") || (conMedidas && Math.abs(volante) > 0.03); ejesG.visible = verEjes;
@@ -2637,6 +2642,12 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
       c.def.forma === "cinta" ? { t: "Otra marca", i: "medir", h: () => { const i = MARCAS_MED.findIndex((q) => q[0] === (c.opt.estiloM || "cota")); c.opt.estiloM = estiloMed = MARCAS_MED[(i + 1) % MARCAS_MED.length][0]; construye(c); situa(c); pintaPanel(); } } :
       c.def.id === "pared" ? { t: "Seguir pared", i: "pared", h: (p) => siguePared(c, p) } : { t: "Otro igual", i: "otro", h: () => { const n = copiaDe(c, 0, 0); elige(n, false); empiezaMueve([n], n, true); } }];
   }
+  const masPared = [0, 1].map((i) => { const b = el("button", { type: "button", className: "refMas", textContent: "+", title: "Sacar otra pared de esta punta", hidden: true }); b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.addEventListener("click", (e) => { e.stopPropagation(); const c = b._c; if (!c || !cosas.includes(c)) return; const q = puntasDe(c)[i]; siguePared(c, { x: q[0], z: q[1] }); }); etqs.appendChild(b); return b; });
+  function ponMasPared() {                                          // una pared elegida, sola y sin herramienta: un «+» más allá de cada punta
+    const c = sel.length === 1 && sel[0].def.id === "pared" && !sel[0].fija && !sel[0].oculta && !herr && !arr && !rul && document.body.classList.contains("refSim") ? sel[0] : null;
+    if (!c) { for (const b of masPared) b.hidden = true; return; }
+    const ps = puntasDe(c), d = 0.32; masPared.forEach((b, i) => { const q = ps[i], o = ps[1 - i], L = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1; b._c = c; ponEtq(b, q[0] + (q[0] - o[0]) / L * d, yDe(c) + 0.25, q[1] + (q[1] - o[1]) / L * d, true); });
+  }
   function siguePared(c, p) {                                         // otra pared que sale de la esquina de esta (la más cercana a donde se abrió la ruleta); el imán la encaja como a las demás
     const L = (c.opt.ancho || 1) / 2, cg = Math.cos(c.giro), sg = Math.sin(c.giro), e1 = [c.x + cg * L, c.z - sg * L], e2 = [c.x - cg * L, c.z + sg * L], a = !p || Math.hypot(p.x - e1[0], p.z - e1[1]) <= Math.hypot(p.x - e2[0], p.z - e2[1]) ? e1 : e2;
     elige(null); dejaHerr(); herr = { tipo: "trazo", nombre: "Pared", tz: ["Pared", c.opt.alto || 2.5], a: [a[0], a[1]], b: [a[0], a[1]], ang: 90, lado: 1, ancho: 2.5, largo: 5 }; ultimaRul = { tipo: "trazo", nombre: "Pared", tz: herr.tz };
@@ -2691,7 +2702,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   }
   function pintaHerr() {
     chipHerr.textContent = ""; chipHerr.hidden = !herr; lienzo.style.cursor = herr ? "crosshair" : ""; if (!herr) return;
-    const como = herr.tipo === "mueve" ? "muévelo y haz clic para soltarlo" : herr.tipo === "fila" ? "arrastra la línea donde van (la rueda cambia el ángulo)" : herr.tz && herr.tz[2] && herr.tz[2] !== "pintura" ? "clic en una esquina y clic en la otra (o arrastra)" : herr.a ? "llévala hasta donde acaba y haz clic" : "clic donde empieza y clic donde acaba (o arrastra)";
+    const como = herr.tipo === "mueve" ? "muévelo y haz clic para soltarlo" : herr.tipo === "fila" ? "arrastra la línea donde van (la rueda cambia el ángulo)" : herr.tz && herr.tz[2] && herr.tz[2] !== "pintura" ? "clic en una esquina y clic en la otra (o arrastra)" : herr.a ? "llévala hasta donde acaba y haz clic, o escribe la medida y pulsa Intro" : "clic donde empieza y clic donde acaba (o arrastra)";
     chipHerr.append(el("b", { textContent: herr.nombre }), el("span", { textContent: " · " + como + " · Esc o clic derecho para dejarla" }), Object.assign(bt("✕", () => dejaHerr(true)), { className: "mini", title: "Dejar la herramienta" }));
   }
   const puntoHerr = (p) => encaja(p.x, p.z, herr && herr.a && (herr.tipo === "fila" || (herr.tz && (!herr.tz[2] || herr.tz[2] === "pintura" || herr.tz[2] === "medida"))) ? herr.a : null);
@@ -2704,6 +2715,19 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     return out;
   }
   const textoFila = (f, n) => n + (n === 1 ? " plaza" : " plazas") + " " + ANG_FILA.find((q) => q[0] === f.ang)[1] + " · " + num(Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), 1) + " m";
+  // Escribir la medida: con el trazo empezado se teclea el largo (4,5) y Intro lo deja hecho; en habitaciones y suelos, ancho x fondo (4x3).
+  function aplicaTecla() {
+    const h = herr; if (!h || !h.a || !h.tecla) return false; const rect = h.tz && (h.tz[2] === "rect" || h.tz[2] === "suelo"), b = h.b || h.a, nn = h.tecla.split("x").map((s) => parseFloat(s.replace(",", ".")));
+    if (rect) { const w = nn[0], d = nn.length > 1 && nn[1] > 0 ? nn[1] : null, sx = b[0] < h.a[0] ? -1 : 1, sz = b[1] < h.a[1] ? -1 : 1; if (!(w > 0)) return false; h.b = [h.a[0] + sx * w, d ? h.a[1] + sz * d : (Math.abs(b[1] - h.a[1]) > 0.05 ? b[1] : h.a[1] + sz * w)]; return true; }
+    const L = nn[0]; if (!(L > 0)) return false; let dx = b[0] - h.a[0], dz = b[1] - h.a[1], D = Math.hypot(dx, dz); if (D < 0.01) { dx = 1; dz = 0; D = 1; } h.b = [h.a[0] + dx / D * L, h.a[1] + dz / D * L]; return true;
+  }
+  function teclaHerr(e) {                                           // devuelve si la tecla era para la medida
+    const h = herr; if (!h || !h.a || h.tipo === "mueve" || e.ctrlKey || e.metaKey || e.altKey) return false; const a = document.activeElement; if (a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable)) return false;
+    const rect = h.tz && (h.tz[2] === "rect" || h.tz[2] === "suelo"), k = e.key; let s = h.tecla || "";
+    if (/^[0-9]$/.test(k)) s += k; else if ((k === "," || k === ".") && !/[,.]/.test(s.split("x").pop())) s += ","; else if ((k === "x" || k === "X" || k === "*") && rect && s && !s.includes("x")) s += "x"; else if (k === "Backspace" && s) s = s.slice(0, -1);
+    else if (k === "Enter" && s) { if (aplicaTecla()) { h.abajo = null; acabaHerr(); } return true; } else return false;
+    if (s.length > 12) return true; h.tecla = s; aplicaTecla(); previa(); return true;
+  }
   function previa(e) {
     let h = herr; if (!h || h.tipo === "mueve" || (!h.a && !h.cur)) { prevG.visible = false; etqHerr.hidden = true; return; }
     const muestra = !h.a;                                             // sin empezar: una muestra de lo que se va a poner, pegada al cursor
@@ -2715,7 +2739,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     else if (h.tz[2] === "rect" || h.tz[2] === "suelo") { marco((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, Math.abs(dx), Math.abs(dz)); texto = num(Math.abs(dx), 2) + " × " + num(Math.abs(dz), 2) + " m"; }
     else { const fino = h.tz[2] === "pintura" || h.tz[2] === "medida", alto = fino ? 0.02 : h.tz[1]; cajaPrev.visible = L > 0.01; cajaPrev.scale.set(Math.max(L, 0.01), alto, h.tz[2] === "medida" ? 0.05 : fino ? 0.12 : 0.15); cajaPrev.position.set((a[0] + b[0]) / 2, YS + alto / 2, (a[1] + b[1]) / 2); cajaPrev.rotation.y = Math.atan2(-dz, dx); texto = num(L, 2) + " m"; }
     lineasPrev.geometry.dispose(); lineasPrev.geometry = new THREE.BufferGeometry().setFromPoints(pts); prevG.visible = true;
-    etqHerr.textContent = muestra ? h.nombre + " · clic para empezar" : texto; etqHerr.hidden = false; if (e) { etqHerr.style.left = (e.clientX + 16) + "px"; etqHerr.style.top = (e.clientY + 18) + "px"; } pide();
+    etqHerr.textContent = muestra ? h.nombre + " · clic para empezar" : texto + (herr.tecla ? "  ⌨ " + herr.tecla.replace("x", " × ") + " · Intro" : ""); etqHerr.hidden = false; if (e) { etqHerr.style.left = (e.clientX + 16) + "px"; etqHerr.style.top = (e.clientY + 18) + "px"; } pide();
   }
   function acabaHerr() {                                              // el trazo se vuelve piezas de verdad y la herramienta se deja: para otra, clic derecho y tirar hacia su sector
     const h = herr; if (!h || !h.a || !h.b) return; const a = h.a, b = h.b, dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]), largo = Math.hypot(dx, dz), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, antes = callado; callado = true; let hecho = false;
@@ -2793,7 +2817,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     if (!herr || (e.target !== lienzo && e.pointerId !== herr.pid)) return;
     const p = sueloDe(e); if (!p) return;
     if (herr.tipo === "mueve") { const x = Math.round(p.x * 20) / 20, z = Math.round(p.z * 20) / 20; if (herr.coche) mueveC(x, z, pose.g); else for (const [o, x0, z0] of herr.lista) { o.x = x0 + x - herr.rx; o.z = z0 + z - herr.rz; situa(o); } return; }
-    if (herr.a) { herr.b = puntoHerr(p); previa(e); } else { herr.cur = puntoHerr(p); previa(e); }
+    if (herr.a) { herr.b = puntoHerr(p); if (herr.tecla) aplicaTecla(); previa(e); } else { herr.cur = puntoHerr(p); previa(e); }      // con una medida tecleada, el cursor solo da la dirección
   }, true);
   window.addEventListener("pointerup", (e) => {
     if (largoT && e.pointerId === largoT.id) { clearTimeout(largoT.t); largoT = null; }
@@ -2808,8 +2832,9 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   lienzo.addEventListener("wheel", (e) => { if (!herr || herr.tipo !== "fila" || !herr.a) return; e.preventDefault(); e.stopImmediatePropagation(); const i = ANG_FILA.findIndex((q) => q[0] === herr.ang); herr.ang = ANG_FILA[(i + (e.deltaY > 0 ? 1 : ANG_FILA.length - 1)) % ANG_FILA.length][0]; herr.nombre = "Fila " + ANG_FILA.find((q) => q[0] === herr.ang)[1]; pintaHerr(); previa(e); }, { capture: true, passive: false });
   window.addEventListener("keydown", (e) => {
     if (e.key === "Alt" && (encimaLienzo || rul)) { e.preventDefault(); return; }      // que Alt no se lleve el foco al menú del navegador
+    if (!rul && teclaHerr(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }      // con un trazo empezado, los números son su medida
     if (e.key !== "Escape") return;
-    if (rul) { e.stopImmediatePropagation(); atrasRuleta(); } else if (herr) { e.stopImmediatePropagation(); if (herr.a && herr.tipo !== "mueve") { herr.a = null; herr.b = null; previa(); } else dejaHerr(true); }
+    if (rul) { e.stopImmediatePropagation(); atrasRuleta(); } else if (herr) { e.stopImmediatePropagation(); if (herr.a && herr.tipo !== "mueve") { herr.a = null; herr.b = null; herr.tecla = ""; previa(); } else dejaHerr(true); }
   }, true);
   window.addEventListener("keyup", (e) => { if (e.key === "Alt" && (encimaLienzo || rul)) e.preventDefault(); }, true);
   if (MOVIL) { const mas = Object.assign(bt("+", () => { const c = sel.length === 1 && !sel[0].fija ? sel[0] : null, q = { clientX: innerWidth / 2, clientY: innerHeight * 0.45, pointerId: -1 };      // en el móvil, un botón a la vista abre la misma ruleta
