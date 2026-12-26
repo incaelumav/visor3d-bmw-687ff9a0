@@ -133,7 +133,9 @@ export function iniciaMando(v, opciones = {}) {
       cond: r && r.conduciendo && r.conduciendo() ? 1 : 0, bot: botonesVisor(), ver: (r && r.veredicto && r.veredicto()) || null, calc: r && r.calculando && r.calculando() ? 1 : 0, sim: document.body.classList.contains("refSim") ? 1 : 0,
       cosas: l.map(ficha) };
   }
-  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim, f.ver, f.calc, f.sim, f.mem, f.cotas, f.malla, f.cond, f.bot]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
+  // Todo menos las figuras, en una sola tira: si cambia, se manda el estado entero. Las figuras se comparan una a una y, si solo cambian ellas
+  // (alguien arrastra una pared), se mandan solo las que han cambiado ({ t:"cosas", l:[…] }). La pose va aparte (cambia en cada fotograma de una maniobra).
+  const restoDe = (f) => JSON.stringify([f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim, f.ver, f.calc, f.sim, f.mem, f.cotas, f.malla, f.cond, f.bot]);
   const camMsg = () => { const a = esf(); return { t: "cam", az: r3(a.az), pol: r3(a.pol), r: r3(a.r) }; };
 
   // Foto del objeto visto desde arriba (cenital.png, la misma del plano del visor), reducida, para el plano del mando.
@@ -169,10 +171,13 @@ export function iniciaMando(v, opciones = {}) {
       if (g !== "e" && document.body.classList.contains("refSim") && r && r.simulacion) r.simulacion(false);      // lo de ver (fotos, puntos, girar solo…) va fuera de Simulación: se sale primero
       b.click(); return; } }
   }
-  let canal = null, sala = "", ultFirma = "", ultCam = "", ultPose = "", camDelMando = 0, recibidos = 0;
+  let canal = null, sala = "", ultResto = "", ultClaves = "", ultCosas = new Map(), conDelta = false, ultCam = "", ultPose = "", camDelMando = 0, recibidos = 0;
+  const enviado = { enteros: 0, parciales: 0, letras: 0 };          // para las pruebas: cuánto se le ha mandado al mando
   const visto = { cam: 0, mueve: 0, coche: 0 };                      // número del último mensaje atendido de cada clase: uno atrasado no pisa a uno nuevo
   const alDia = (m) => { if (!num(m.n)) return true; if (m.n < visto[m.t]) return false; visto[m.t] = m.n; return true; };
-  const mandaEstado = () => { if (!canal) return; const f = foto(); ultFirma = firmaDe(f); ultPose = JSON.stringify(f.pose); canal.manda(f); };
+  const clavesDe = (f) => f.cosas.map((c) => c.k).join();
+  const apunta = (f) => { ultResto = restoDe(f); ultClaves = clavesDe(f); ultCosas = new Map(f.cosas.map((c) => [c.k, JSON.stringify(c)])); ultPose = JSON.stringify(f.pose); };
+  const mandaEstado = () => { if (!canal) return; const f = foto(); apunta(f); enviado.enteros++; canal.manda(f); };
   let nCat = -1;
   const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.filter((d) => d.id !== "tejado").map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida, mini: d.real && d.opt && d.opt.archivo ? d.opt.archivo.replace(/\.glb$/, "") : "" })) : []; nCat = r && r.CATALOGO ? r.CATALOGO.length : 0; canal.manda({ t: "cat", v: VERSION, l }); };
   function recibe(m) {
@@ -180,7 +185,7 @@ export function iniciaMando(v, opciones = {}) {
     const r = R();
     if (m.t === "ping") { canal.manda({ t: "pong", n: m.n }, true); return; }
     if (m.t === "hola") {
-      visto.cam = visto.mueve = visto.coche = 0;
+      visto.cam = visto.mueve = visto.coche = 0; conDelta = m.d === 1;      // un mando antiguo no entiende los mensajes parciales: a ese, el estado entero como siempre
       mandaCat(); mandaEstado(); canal.manda(camMsg()); if (fotoMsg) canal.manda(fotoMsg); else preparaFoto(); return;
     }
     if (m.t === "demo") { if (v.demo) { if (m.si && !enDemo() && v.demo.arranca) v.demo.arranca(); else if (!m.si && v.demo.para) v.demo.para(); } setTimeout(mandaEstado, 60); return; }
@@ -268,7 +273,9 @@ export function iniciaMando(v, opciones = {}) {
   setInterval(() => {
     { const r0 = R(), d = r0 && r0.conduciendo && r0.conduciendo(); if (d && d.pad && padT && (performance.now() - padT > 800 || !canal || !canal.enlazado())) { d.pad.gas = d.pad.atras = d.pad.izq = d.pad.der = 0; d.rebob = false; padT = 0; } }      // si el mando deja de hablar, el coche suelta el acelerador
     if (!canal || !canal.enlazado()) return; const r = R(); if (nCat >= 0 && r && r.CATALOGO && r.CATALOGO.length !== nCat) mandaCat();      // las referencias han cargado después del saludo
-    const f = foto(), firma = firmaDe(f); if (firma !== ultFirma) { ultFirma = firma; ultPose = JSON.stringify(f.pose); canal.manda(f); }
+    const f = foto(), l = []; for (const c of f.cosas) { const j = JSON.stringify(c); if (ultCosas.get(c.k) !== j) { ultCosas.set(c.k, j); l.push(c); } }
+    if (restoDe(f) !== ultResto || clavesDe(f) !== ultClaves || (l.length && !conDelta)) { apunta(f); enviado.enteros++; canal.manda(f); }
+    else if (l.length) { enviado.parciales++; enviado.letras += JSON.stringify(l).length; canal.manda({ t: "cosas", l }); }
   }, 150);
   setInterval(() => {
     if (!canal || !canal.enlazado()) return;
@@ -294,7 +301,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, PROY ? bCompleta : bFuera), el("div", { className: "proy" }, el("span", { textContent: "Para proyectar en otra pantalla, solo el visor:" }), bProy));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=17";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=18";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {
@@ -337,6 +344,6 @@ export function iniciaMando(v, opciones = {}) {
     if (rec === "sim") { let n = 0; const t = setInterval(() => { const r = R(); if (r && r.simulacion) { clearInterval(t); r.simulacion(true); } else if (++n > 80) clearInterval(t); }, 250); }      // se refrescó desde el mando estando en Simulación: se vuelve a entrar
   } catch (err) { /* sin almacén */ }
 
-  window.__mandoVisor = { proy: PROY, dirProy, abre, arranca, para, sala: () => sala, direccion, canal: () => canal, esf, foto, recibidos: () => recibidos, via, local };
+  window.__mandoVisor = { proy: PROY, dirProy, abre, arranca, para, sala: () => sala, direccion, canal: () => canal, esf, foto, recibidos: () => recibidos, via, local, enviado, conDelta: () => conDelta };
   return window.__mandoVisor;
 }

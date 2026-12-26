@@ -10,11 +10,16 @@
 //  - Cada pocos nodos se prueban las curvas de Reeds-Shepp (y de Dubins) hasta el destino, de barata a cara.
 //  - Primera pasada con heurística rápida; segunda, con cota inferior de verdad, solo para mejorar lo hallado.
 //  - Al final, atajos de Reeds-Shepp entre puntos del camino y fusión de tramos.
+//  - Si la ruta trae una ristra de vaivenes cortos (hueco muy justo), "pasada de topes": se repite la búsqueda
+//    alargando cada arco hasta el punto exacto donde deja de estar libre, que es como se maniobra de verdad en un
+//    hueco justo (de tope a tope). Solo se queda con lo que sale si tiene menos maniobras o tarda menos.
 //
 // Además de lo pedido, el resultado trae: coste, meta (eje trasero alcanzado), exacto, agotada, inverso y
 // margenUsado, atrasSeguido, adelante y atras (metros). Parámetros opcionales de ajuste: atrasMax y pesoAtrasLargo (tope
 // blando a la marcha atrás seguida), pacienciaMs, celda, nRumbos, paso, umbralFino, modo
-// ("directo" | "inverso"), unNivel, unaPasada, soloExacto.
+// ("directo" | "inverso"), unNivel, unaPasada, soloExacto, topes (false quita la pasada de topes), velAdelante, velAtras
+// y segCambio (ritmo con el que se estima lo que tarda una ruta: 2 m/s, 1 m/s y 3 s por cambio de marcha).
+// Si la pasada de topes ha cambiado la ruta, el resultado trae vaivenes: { antes, despues } (maniobras).
 
 const PI = Math.PI, DOSPI = 2 * PI, MEDIOPI = PI / 2;
 const ahora = (typeof performance !== "undefined" && performance.now) ? () => performance.now() : () => Date.now();
@@ -610,6 +615,10 @@ export function planifica(p) {
   }
 
   const DS = 0.05;   // separación de las comprobaciones de choque a lo largo de un arco
+  // pasada de topes: hasta cuántos metros se mira dónde acaba un arco, y con qué finura se distinguen dos topes
+  const MAX_TOPE = 1.5, T_POS = 50, T_NANG = 720, T_ANG = T_NANG / DOSPI;   // 2 cm y medio grado
+  const CORTO = 1.0;   // una maniobra de menos de esto es un vaivén
+  let finTopes = 0;    // hora a la que se corta la pasada de topes en curso
   // comprueba un tramo (sin el punto de partida, con el final); deja el final exacto en eX, eY, eTh.
   // Si choca devuelve false y deja en arcoHasta los metros libres recorridos.
   let arcoHasta = 0;
@@ -785,7 +794,9 @@ export function planifica(p) {
     // puede pasarse y dejar fuera caminos mejores). fuerte = false: cota inferior de verdad (más lenta, no
     // descarta nada mejor). cota: coste de un camino ya conocido; solo interesan los que lo mejoren.
     // tSin: hora tope mientras no haya ningún camino.
-    function busca(inverso, fuerte, cota, tSin) {
+    // topes: 0, búsqueda normal; 1 y 2, pasada de topes (1: se mira el tope solo al cambiar de marcha; 2: siempre),
+    // que dura hasta la hora finTopes.
+    function busca(inverso, fuerte, cota, tSin, topes) {
       const raices = inverso ? raicesMeta : [{ x: ini.x, y: ini.y, th: ini.th, g0: 0, exacto: true, meta: 0 }], dianas = inverso ? [ini] : metas;
       const wPos = inverso ? wR : 1, wNeg = inverso ? 1 : wR;   // peso por metro según la marcha de búsqueda
       const dRev = inverso ? 1 : -1;                              // marcha de búsqueda que en el camino real es marcha atrás
@@ -923,11 +934,48 @@ export function planifica(p) {
       }
 
       const tol2 = tolPos * tolPos;
+      // ---- pasada de topes ----
+      // En un hueco justo se maniobra de tope a tope. La búsqueda normal solo para cada 5 cm y deja un nodo por
+      // casilla, y ahí se pierden justo los centímetros que deciden cuántos vaivenes hacen falta. En esta pasada
+      // cada arco se alarga hasta el punto exacto donde deja de estar libre (afinando por mitades) y esos finales
+      // no compiten por casilla con los demás nodos: se apuntan aparte, cada 2 cm y medio grado.
+      const vistosTope = topes ? new Map() : null, NY_T = Math.ceil(H * T_POS) + 2;
+      let pX = 0, pY = 0, pC = 1, pS = 0;
+      // ¿está libre el punto a L metros por el arco? Deja la pose en pX, pY, pC, pS
+      function libreEn(x0, y0, th0, d, k, L) {
+        const th = th0 + d * k * L;
+        pC = Math.cos(th); pS = Math.sin(th);
+        if (k !== 0) { pX = x0 + (pS - Math.sin(th0)) / k; pY = y0 - (pC - Math.cos(th0)) / k; }
+        else { pX = x0 + d * L * pC; pY = y0 + d * L * pS; }
+        return !choca(pX, pY, pC, pS);
+      }
+      // apunta el final exacto de un arco (la pose tiene que estar ya en pX, pY)
+      function ponTope(id, pr, largo, gBase, w, atras, run0) {
+        const d = pr.d, x = pX, y = pY, gN = gBase + largo * w + (atras ? extraAtras(run0, largo) : 0);
+        if (gN >= mejor) return;
+        let th = NT[id] + d * pr.k * largo; if (th < 0) th += DOSPI; else if (th >= DOSPI) th -= DOSPI;
+        let it = Math.round(th * T_ANG); if (it >= T_NANG) it = 0;
+        const clave = ((Math.round((x - minX) * T_POS) * NY_T + Math.round((y - minY) * T_POS)) * T_NANG + it) * 2 + (d > 0 ? 0 : 1);
+        const v = vistosTope.get(clave);
+        if (v !== undefined && v <= gN + 1e-4) return;
+        let ix = ((x - minX) * invCelda) | 0, iy = ((y - minY) * invCelda) | 0;
+        if (ix >= nx) ix = nx - 1; if (iy >= ny) iy = ny - 1;
+        const c2 = iy * nx + ix;
+        const hN = heur(x, y, th, c2, d);
+        if (hN === Infinity || gN + hN >= mejor) return;
+        vistosTope.set(clave, gN);
+        // si además es lo más barato que ha llegado a su casilla, lo deja apuntado para los nodos normales
+        if (casilla(x, y, th, d > 0 ? 0 : 1, c2, claro[c2] < UMBRAL) !== SIN && gN < kArr[kOff]) kArr[kOff] = gN;
+        if (nNodos === cap) crece();
+        const nid = nNodos++;
+        NX[nid] = x; NY[nid] = y; NT[nid] = th; NG[nid] = gN; NL[nid] = largo; NP[nid] = id; NM[nid] = d; NK[nid] = pr.ik; NC[nid] = -1; NR[nid] = atras ? run0 + largo : 0;
+        abierta.push(gN + hN, nid);
+      }
       let vuelta = 0;
       while (abierta.n > 0) {
         if ((++vuelta & 63) === 0) {
           const t = ahora();
-          if (sol || hayCota) { if (t > tLim || t - tMejora > pac) break; }
+          if (sol || hayCota) { if (t > tLim || (topes ? t > finTopes : t - tMejora > pac)) break; }
           else if (t > tSin) { out.sinTiempo = true; break; }
         }
         const id = abierta.pop(), f = abierta.ult;
@@ -935,8 +983,8 @@ export function planifica(p) {
         const g = NG[id], marcha = NM[id], cod = NC[id];
         if (cod !== -1 && g > gDe(cod) + 1e-4) continue;   // superado por otro camino a la misma casilla
         nodos++;
-        // expansión analítica: siempre al principio, luego cada pocos nodos
-        if (nodos <= 400 || nodos % (nodos <= 5000 ? 3 : 8) === 0) intentaRS(id);
+        // expansión analítica: siempre al principio, luego cada pocos nodos (en la pasada de topes, en todos)
+        if (topes || nodos <= 400 || nodos % (nodos <= 5000 ? 3 : 8) === 0) intentaRS(id);
 
         const x0 = NX[id], y0 = NY[id], th0 = NT[id], ik0 = NK[id];
         const c0 = Math.cos(th0), s0 = Math.sin(th0);
@@ -982,6 +1030,22 @@ export function planifica(p) {
           if (jTol > 0) {
             const largo = ds * jTol, cT = g + largo * w + (cambio ? wC : 0) + SESGO + (atras ? extraAtras(run0, largo) : 0);
             if (cT < mejor - 1e-6) { mejor = cT; sol = { id, cola: [{ marcha: d, curv: k, largo }], diana: qTol, exacto: false }; tMejora = ahora(); }
+          }
+          if (topes && fino0 && (topes === 2 || cambio || marcha === 0)) {
+            // el final exacto del arco: si el paso ha chocado a medias, entre el último punto libre y el siguiente;
+            // si no, se sigue mirando hasta MAX_TOPE metros
+            let ja = jLibre;   // último subpaso libre antes del choque (-1: no hay choque a la vista)
+            if (jLibre === nSub) {
+              const jMax = Math.ceil(MAX_TOPE / ds);
+              ja = -1;
+              for (let j = nSub + 1; j <= jMax; j++) if (!libreEn(x0, y0, th0, d, k, j * ds)) { ja = j - 1; break; }
+            }
+            if (ja >= 0) {
+              let lo = ja * ds, hi = lo + ds;
+              for (let b = 0; b < 5; b++) { const md = 0.5 * (lo + hi); if (libreEn(x0, y0, th0, d, k, md)) lo = md; else hi = md; }
+              if (lo > 0.01) { libreEn(x0, y0, th0, d, k, lo); ponTope(id, pr, lo, gBase, w, atras, run0); }
+              if (jLibre < nSub) continue;   // el tope exacto hace las veces del nodo "hasta el tope"
+            }
           }
           if (jLibre === 0) continue;
           // si el paso choca a medias, se guarda el punto hasta donde llega ("hasta el tope")
@@ -1150,6 +1214,35 @@ export function planifica(p) {
     if (ahora() < t0 + tiempoMs * 0.7) mejoraCon(niv);
     // con tres maniobras o más suele ser un sitio justo: se mira si afinando salen menos
     for (let n = niv + 1; n < nNiv && cambios(s1.tramos) >= 2 && ahora() < t0 + tiempoMs * 0.6; n++) mejoraCon(n);
+  }
+  // ---------- pasada de topes: si han salido vaivenes cortos, se busca otra manera con menos y más largos ----------
+  // maniobras (tramos seguidos con la misma marcha) de un camino: [{ marcha, largo }]
+  const maniobrasDe = (tr) => { const l = []; for (const t of tr) { const u = l[l.length - 1]; if (u && u.marcha === t.marcha) u.largo += t.largo; else l.push({ marcha: t.marcha, largo: t.largo }); } return l; };
+  const hayVaivenes = (tr) => { const l = maniobrasDe(tr); return l.length >= 3 && l.filter(q => q.largo < CORTO).length >= 2; };
+  // lo que se tarda, a ritmo de maniobra
+  const vAd = p.velAdelante ?? 2, vAt = p.velAtras ?? 1, sCambio = p.segCambio ?? 3;
+  const tarda = (tr) => { let s = 0; for (const t of tr) s += t.largo / (t.marcha > 0 ? vAd : vAt); return s + Math.max(0, maniobrasDe(tr).length - 1) * sCambio; };
+  // holgura real de un camino, muestreada cada 2 cm (la pasada de topes apura: no se acepta una ruta que pase más cerca de lo pedido)
+  const holguraDe = (tr) => { let h0 = hIni, x = ini.x, y = ini.y, th = ini.th; for (const t of tr) { const n = Math.max(1, Math.ceil(t.largo / 0.02)); for (let j = 1; j <= n; j++) { avanza(x, y, th, t.marcha, t.curv, t.largo * j / n); const h = holgura(eX, eY, Math.cos(eTh), Math.sin(eTh)); if (h < h0) h0 = h; } avanza(x, y, th, t.marcha, t.curv, t.largo); x = eX; y = eY; th = eTh; } return h0; };
+  if (p.topes !== false && p.unaPasada !== true && !r.directo && hayVaivenes(s1.tramos)) {
+    const nAntes = maniobrasDe(s1.tramos).length;
+    // primero mirando el tope solo al cambiar de marcha (rápida); después, un rato corto, mirándolo siempre
+    for (let modo = 1; modo <= 2; modo++) {
+      const ya = ahora();
+      if (ya > t0 + tiempoMs * 0.6 || !hayVaivenes(s1.tramos)) break;
+      finTopes = ya + tiempoMs * (modo === 1 ? 0.4 : 0.15);
+      const rb = nivel(0)(inverso, false, s1.coste, tFin, modo);
+      res.nodos += rb.nodos;
+      if (!rb.sol) continue;
+      const s2 = atajos(rb.sol.tramos, rb.sol.exacto, rb.sol.meta, Math.min(tFin - 15, ahora() + 0.1 * tiempoMs));
+      // solo vale si trae menos maniobras, no tarda más y no recula más seguido de lo que ya se reculaba (o del tope)
+      const n1 = maniobrasDe(s1.tramos).length, n2 = maniobrasDe(s2.tramos).length;
+      if (s2.coste < s1.coste && n2 < n1 && tarda(s2.tramos) <= tarda(s1.tramos) + 1e-6
+        && atrasSeguido(s2.tramos) <= Math.max(aMax, atrasSeguido(s1.tramos)) + 1e-6
+        && holguraDe(s2.tramos) >= Math.min(res.margenUsado, holguraDe(s1.tramos)) - 1e-3) { s1 = s2; agotada = rb.agotada; }
+    }
+    const nDespues = maniobrasDe(s1.tramos).length;
+    if (nDespues !== nAntes) res.vaivenes = { antes: nAntes, despues: nDespues };
   }
   const tramos = s1.tramos, exacto = s1.exacto, meta = s1.meta;
 

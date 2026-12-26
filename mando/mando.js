@@ -136,7 +136,7 @@ function inicia() {
   let canal = null;                                                  // se abre al final, cuando todo lo demás está listo
   function alEstado(texto, si, f) {
     enlazado = si; fase = f; textoEstado = texto; document.body.classList.toggle("sinEnlace", !si);
-    if (si) { canal.manda({ t: "hola", v: VERSION }); luz(); guardaSala(); } else ida = 0;
+    if (si) { canal.manda({ t: "hola", v: VERSION, d: 1 }); luz(); guardaSala(); } else ida = 0;
     pintaEstado(); botones(); pinta();
   }
   function pintaEstado() {
@@ -148,7 +148,7 @@ function inicia() {
   const otroCodigo = () => { location.href = location.pathname + (via === "bc" ? "?via=bc" : ""); };      // vuelve a la pantalla de escribir el código
   $("bOtro").addEventListener("click", otroCodigo);
   setInterval(() => {
-    if (!canal) return; if (!canal.enlazado()) { if (via === "bc") canal.manda({ t: "hola", v: VERSION }); return; }
+    if (!canal) return; if (!canal.enlazado()) { if (via === "bc") canal.manda({ t: "hola", v: VERSION, d: 1 }); return; }
     const n = ++nPing; ecos.set(n, performance.now()); canal.manda({ t: "ping", n }, true); if (ecos.size > 20) ecos.delete(ecos.keys().next().value);
   }, 1000);
   // Que el móvil no apague la pantalla mientras el mando está abierto (si se bloquea, el enlace cae y hay que esperar a que vuelva).
@@ -162,6 +162,12 @@ function inicia() {
     if (m.t === "cam") { if (!arB && performance.now() > miaCam) { cam.az = m.az; cam.pol = m.pol; cam.r = m.r; ponZoom(); pinta(); } return; }
     if (m.t === "pose") { if (performance.now() > miaPose) { S.pose = { x: m.x, z: m.z, g: m.g }; pinta(); } return; }
     if (m.t === "foto") { const im = new Image(); im.onload = () => { foto = im; fotoMargen = +m.margen || 0; pinta(); }; if (typeof m.url === "string" && m.url.startsWith("data:image/")) im.src = m.url; return; }
+    if (m.t === "cosas") {                                          // solo las figuras que han cambiado en la pantalla grande (el resto del estado sigue igual)
+      if (!Array.isArray(m.l)) return; const ahora = performance.now(); let hay = false;
+      for (const c of m.l) { const i = S.cosas.findIndex((o) => o.k === c.k); if (i < 0) continue; const mia = (mias.get(c.k) || 0) > ahora && S.cosas[i];
+        if (mia) { c.x = mia.x; c.z = mia.z; c.g = mia.g; if (mia.tam && c.tam) { c.tam = mia.tam; c.h = mia.h; c.y = mia.y; } } S.cosas[i] = c; hay = true; }
+      if (hay) { botones(); pinta(); } return;
+    }
     if (m.t === "estado") {
       const ahora = performance.now(), antes = new Map(S.cosas.map((c) => [c.k, c]));      // lo que estoy arrastrando (o acabo de soltar) manda aquí: no dejo que me lo pise un eco atrasado
       S.obj = m.obj || S.obj; S.frente = m.frente ?? S.frente; S.lim = m.lim || S.lim; S.puede = m.puede || {}; S.man = m.man || S.man; S.apar = m.apar || ""; S.cuad = m.cuad; S.med = m.med; S.demo = m.demo; S.libre = m.libre; S.cond = m.cond ? 1 : 0; S.bot = Array.isArray(m.bot) ? m.bot : []; S.sim = m.sim ? 1 : 0; S.mem = Array.isArray(m.mem) ? m.mem : []; S.cotas = Array.isArray(m.cotas) ? m.cotas : []; S.malla = m.malla || null;

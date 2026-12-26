@@ -12,6 +12,27 @@
 //      c.enlazado()  c.cierra()  c.retoma()  c.ruta()
 // fase: "cargando" | "esperando" | "buscando" | "nohay" | "sinpaso" | "enlazado" | "cortado" | "fuera" | "ocupada" | "error"
 
+import { REPETIDOR } from "./repetidor.js";
+
+// Direcciones del repetidor (ver repetidor.js). Se piden una vez al servicio de Metered; si no hay cuenta puesta, o no contesta en 4 s, se sigue sin repetidor.
+let hielo;
+function pideRepetidor() {
+  if (hielo === undefined) hielo = (async () => {
+    const app = String(REPETIDOR.app || "").trim().toLowerCase(), clave = String(REPETIDOR.clave || "").trim();
+    if (!/^[a-z0-9-]{2,60}$/.test(app) || !/^[A-Za-z0-9_-]{8,120}$/.test(clave)) return null;
+    const corta = new AbortController(), t = setTimeout(() => corta.abort(), 4000);
+    try {
+      const r = await fetch("https://" + app + ".metered.live/api/v1/turn/credentials?apiKey=" + encodeURIComponent(clave), { cache: "no-store", signal: corta.signal, referrerPolicy: "no-referrer", credentials: "omit" });
+      if (!r.ok) throw new Error("respuesta " + r.status);
+      const l = await r.json(); if (!Array.isArray(l)) throw new Error("respuesta rara");
+      const ok = l.filter((q) => q && typeof q.urls === "string" && /^(stun|turns?):/.test(q.urls)).slice(0, 8);
+      return ok.length ? ok : null;
+    } catch (err) { console.warn("Mando: el repetidor no contesta; se sigue sin él", err); hielo = undefined; return null; }
+    finally { clearTimeout(t); }
+  })();
+  return hielo;
+}
+
 export const VERSION = 1;                                            // se manda en el saludo: el visor local y el mando publicado pueden no ir a la par
 
 // Biblioteca de PeerJS, con la versión fijada y su huella: si el archivo de la CDN cambiara, el navegador no lo carga.
@@ -63,7 +84,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
     di(papel === "visor" ? "Esperando al móvil…" : "Buscando la pantalla…", false, papel === "visor" ? "esperando" : "buscando");
   } else {
     // ---------- Conexión directa, presentada por PeerJS ----------
-    let Peer = null, peer = null, con = null, pend = null, rapido = null, rapidoVivo = false, tPeer = -1e9, tCon = -1e9, tRec = -1e9, fallosId = 0, arrancando = false, sinPaso = 0;
+    let Peer = null, peer = null, con = null, pend = null, rapido = null, rapidoVivo = false, tPeer = -1e9, tCon = -1e9, tRec = -1e9, fallosId = 0, arrancando = false, sinPaso = 0, conRepetidor = false;
     // Sin paso directo: los dos aparatos se han encontrado (el servicio de presentación funciona), pero sus redes no dejan abrir la conexión entre ellos.
     // Pasa sobre todo con el móvil en datos y la pantalla en otra red: no hay repetidor gratuito que haga de puente. Se dice claro y se sigue intentando.
     const noPasa = () => { sinPaso++; if (!enlazado && !fuera && !cerrado) di(papel === "visor" ? "Un móvil intenta enlazar, pero su red y esta no dejan conectar directamente" : "La pantalla está, pero no hay paso directo hasta ella", false, "sinpaso"); };
@@ -104,8 +125,10 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
       if (arrancando || cerrado || parado) return; arrancando = true; tPeer = ahora();
       try { if (!Peer) { await cargaGuion(PEERJS_URL, PEERJS_SRI); Peer = window.Peer; } }
       catch (err) { arrancando = false; if (!enlazado) di("No hay internet: no se puede enlazar", false, "error"); return; }
+      const servidores = await pideRepetidor(); conRepetidor = !!servidores;
       arrancando = false; if (cerrado || parado || (peer && !peer.destroyed)) return;
-      const p = papel === "visor" ? new Peer(idDeSala(sala), { debug: 0 }) : new Peer({ debug: 0 }); peer = p;
+      const op = servidores ? { debug: 0, config: { iceServers: servidores } } : { debug: 0 };
+      const p = papel === "visor" ? new Peer(idDeSala(sala), op) : new Peer(op); peer = p;
       p.on("open", () => { if (p !== peer) return; fallosId = 0; if (papel === "mando") conecta(); else if (!enlazado) di("Esperando al móvil…", false, "esperando"); });
       p.on("connection", (c) => { if (papel === "visor" && p === peer) prepara(c); else cierraCon(c); });
       p.on("error", (err) => {
@@ -149,7 +172,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
         if (t.includes("relay")) return "por repetidor"; if (t.includes("srflx") || t.includes("prflx")) return "directa, por internet"; return t[0] ? "directa, por la misma red" : "";
       } catch (err) { return ""; }
     };
-    diag = () => ({ via, sinPaso, presentado: !!(peer && peer.open), par: con && con.peerConnection ? con.peerConnection.connectionState : "", rapido: rapidoVivo, id: peer ? peer.id : "" });
+    diag = () => ({ via, sinPaso, repetidor: conRepetidor, presentado: !!(peer && peer.open), par: con && con.peerConnection ? con.peerConnection.connectionState : "", rapido: rapidoVivo, id: peer ? peer.id : "" });
     di(papel === "visor" ? "Preparando el enlace…" : "Buscando la pantalla…", false, papel === "visor" ? "cargando" : "buscando");
     arrancaPeer();
   }
