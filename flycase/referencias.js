@@ -1089,7 +1089,7 @@ export async function iniciaReferencias(v) {
     if (dibuja && dibuja[2] === "suelo") { const st = el("select"); for (const q of TEX) if (q[0]) st.append(el("option", { value: q[0], textContent: q[1], selected: texSueloEd === q[0] })); st.addEventListener("change", () => { texSueloEd = st.value; }); panelEd.append(fila("Textura", st)); }
     else if (dibuja) panelEd.append(fila("Alto", ...deslizador(0.05, 6, 0.05, dibuja[1], (x) => { dibuja[1] = x; }, (x) => num(x, 2) + " m")));
     if (dibuja) panelEd.append(el("p", { className: "info", textContent: dibuja[2] ? "Arrastra en el plano de esquina a esquina." : "Arrastra en el plano de un extremo al otro." }));
-    panelEd.append(fila("Imán", bt(iman ? "Puesto" : "Quitado", () => { iman = !iman; pintaEd(); }, iman)));
+    panelEd.append(fila("Imán", bt(iman ? "Puesto" : "Quitado", () => { iman = !iman; pintaEd(); }, iman)), fila("Borrar", Object.assign(bt("Goma", () => empiezaGoma(), false), { title: "Clic en lo que sobra, o pasar por encima con el botón pulsado" })));
     const ga = fila("Piezas"); for (const [id, tx] of [["columna", "Columna"], ["rampa", "Rampa"], ["mueble", "Bulto"], ["techo", "Techo"], ["plaza", "Plaza"]]) ga.append(bt(tx, () => { pon(id); })); panelEd.append(ga);
 
     const c = sel.length === 1 ? elegida : null;
@@ -2719,6 +2719,12 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     pintaHerr();
   }
   function empiezaMueve(lista, ref, nueva) { dejaHerr(); herr = { tipo: "mueve", nombre: "Mover", lista: lista.map((o) => [o, o.x, o.z]), ref, rx: ref.x, rz: ref.z, nueva: !!nueva }; pintaHerr(); }
+  function empiezaGoma() { dejaHerr(); elige(null); herr = { tipo: "goma", nombre: "Goma", n: 0 }; pintaHerr(); pista("Goma: clic en lo que sobra. Ctrl+Z devuelve lo borrado."); }
+  function gomaEn(e, borra) {
+    const c = cosaEn(e), vale = !!c && !c.fija && !c.previa; etqHerr.hidden = !vale; if (!vale) return;
+    etqHerr.textContent = "Borrar: " + c.def.nombre + " · " + medidaDe(c); etqHerr.style.left = (e.clientX + 16) + "px"; etqHerr.style.top = (e.clientY + 18) + "px";
+    if (borra) { quita(c); etqHerr.hidden = true; herr.n++; pista(herr.n + (herr.n === 1 ? " cosa borrada" : " cosas borradas") + " · Ctrl+Z las devuelve"); }
+  }
   function dejaHerr(cancela) {
     if (!herr) return; const h = herr; herr = null;
     if (h.tipo === "mueve" && cancela) { if (h.coche) mueveC(h.x0, h.z0, h.g0); else if (h.nueva) for (const [o] of h.lista) quita(o); else for (const [o, x, z] of h.lista) { o.x = x; o.z = z; situa(o); } }
@@ -2726,7 +2732,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   }
   function pintaHerr() {
     chipHerr.textContent = ""; chipHerr.hidden = !herr; lienzo.style.cursor = herr ? "crosshair" : ""; if (!herr) return;
-    const como = herr.tipo === "mueve" ? "muévelo y haz clic para soltarlo" : herr.tipo === "fila" ? "arrastra la línea donde van (la rueda cambia el ángulo)" : herr.tz && herr.tz[2] && herr.tz[2] !== "pintura" ? "clic en una esquina y clic en la otra (o arrastra)" : herr.a ? "llévala hasta donde acaba y haz clic, o escribe la medida y pulsa Intro" : "clic donde empieza y clic donde acaba (o arrastra)";
+    const como = herr.tipo === "goma" ? "clic en lo que quieras borrar, o pasa por encima con el botón pulsado" : herr.tipo === "mueve" ? "muévelo y haz clic para soltarlo" : herr.tipo === "fila" ? "arrastra la línea donde van (la rueda cambia el ángulo)" : herr.tz && herr.tz[2] && herr.tz[2] !== "pintura" ? "clic en una esquina y clic en la otra (o arrastra)" : herr.a ? "llévala hasta donde acaba y haz clic, o escribe la medida y pulsa Intro" : "clic donde empieza y clic donde acaba (o arrastra)";
     chipHerr.append(el("b", { textContent: herr.nombre }), el("span", { textContent: " · " + como + " · Esc o clic derecho para dejarla" }), Object.assign(bt("✕", () => dejaHerr(true)), { className: "mini", title: "Dejar la herramienta" }));
   }
   const puntoHerr = (p) => encaja(p.x, p.z, herr && herr.a && (herr.tipo === "fila" || (herr.tz && (!herr.tz[2] || herr.tz[2] === "pintura" || herr.tz[2] === "medida"))) ? herr.a : null);
@@ -2819,6 +2825,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     if (e.pointerType === "touch" && !herr && e.isPrimary && puedeRuleta()) { clearTimeout(largoT && largoT.t); const q = { x: e.clientX, y: e.clientY, id: e.pointerId, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY };      // en el móvil, mantener el dedo quieto abre la ruleta
       q.t = setTimeout(() => { if (largoT !== q || arr) return; largoT = null; abreRuleta(q, true); if (rul) { rul.mandos = mandos.enabled; mandos.enabled = false; if (navigator.vibrate) navigator.vibrate(12); } }, 480); largoT = q; }
     if (!herr) return;
+    if (herr.tipo === "goma") { e.stopImmediatePropagation(); e.preventDefault(); herr.pid = e.pointerId; herr.mandos = mandos.enabled; mandos.enabled = false; herr.borra = true; gomaEn(e, true); return; }      // la goma: un clic borra lo que hay debajo; con el botón pulsado, todo lo que se pisa
     const p = sueloDe(e); if (!p) return; e.stopImmediatePropagation(); e.preventDefault();
     if (herr.tipo === "mueve") { const h = herr; herr = null; pintaHerr(); if (!h.coche) { for (const [o] of h.lista) acopla(o); pintaPanel(); } return; }      // un clic suelta lo que se llevaba
     herr.pid = e.pointerId; herr.mandos = mandos.enabled; mandos.enabled = false; try { lienzo.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
@@ -2839,6 +2846,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
       return;
     }
     if (!herr || (e.target !== lienzo && e.pointerId !== herr.pid)) return;
+    if (herr.tipo === "goma") { gomaEn(e, !!herr.borra && e.buttons === 1); return; }
     const p = sueloDe(e); if (!p) return;
     if (herr.tipo === "mueve") { const x = Math.round(p.x * 20) / 20, z = Math.round(p.z * 20) / 20; if (herr.coche) mueveC(x, z, pose.g); else for (const [o, x0, z0] of herr.lista) { o.x = x0 + x - herr.rx; o.z = z0 + z - herr.rz; situa(o); } return; }
     if (herr.a) { herr.b = puntoHerr(p); if (herr.tecla) aplicaTecla(); previa(e); } else { herr.cur = puntoHerr(p); previa(e); }      // con una medida tecleada, el cursor solo da la dirección
@@ -2850,7 +2858,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     }
     if (e.button === 2 && dcho && e.pointerId === dcho.id) { const d = dcho; dcho = null; if (d.alt || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;      // arrastró: era desplazar la vista, como siempre
       if (herr) { dejaHerr(true); pista("Herramienta dejada"); return; } if (puedeRuleta()) abreRuleta(e, false); return; }
-    if (!herr || e.pointerId !== herr.pid) return; herr.pid = null; if (herr.mandos != null) { mandos.enabled = herr.mandos; herr.mandos = null; }
+    if (!herr || e.pointerId !== herr.pid) return; herr.pid = null; herr.borra = false; if (herr.mandos != null) { mandos.enabled = herr.mandos; herr.mandos = null; }
     if (herr.a && herr.abajo && Math.hypot(e.clientX - herr.abajo.x, e.clientY - herr.abajo.y) > 8) acabaHerr(); else if (herr) herr.abajo = null;      // arrastrando, al soltar se acaba; con un clic, se espera al segundo clic
   }, true);
   lienzo.addEventListener("wheel", (e) => { if (!herr || herr.tipo !== "fila" || !herr.a) return; e.preventDefault(); e.stopImmediatePropagation(); const i = ANG_FILA.findIndex((q) => q[0] === herr.ang); herr.ang = ANG_FILA[(i + (e.deltaY > 0 ? 1 : ANG_FILA.length - 1)) % ANG_FILA.length][0]; herr.nombre = "Fila " + ANG_FILA.find((q) => q[0] === herr.ang)[1]; pintaHerr(); previa(e); }, { capture: true, passive: false });
@@ -2928,5 +2936,5 @@ body.refSim #vistas > :not(#refBoton, #refMedidas, #refCuadricula, #refEdicion, 
   const pre = new URLSearchParams(location.search).get("ref");     // ?ref=hombre,mujer,maleta_cabina pone esas referencias al cargar
   if (pre != null) { abre(true); for (const id of pre.split(",")) if (id) pon(id); }
   cocheListo = true;
-  return { reproduciendo: () => !!repro, pose: () => pose, planoPant: (x, z) => { const r = lienzoPlano.getBoundingClientRect(), k = r.width / lienzoPlano.width; return [r.left + (lienzoPlano.width / 2 + (x - planoC[0]) * planoEsc) * k, r.top + (lienzoPlano.height / 2 + (z - planoC[1]) * planoEsc) * k]; }, mapaEn: (lat, lon, lado) => { Object.assign(mapaDatos, { lat, lon, lado: lado || 60, x: 0, z: 0, giro: 0, texto: lat + ", " + lon }); return cargaMapa(); }, quitaMapa: () => quitaMapa(true), hayMapa: () => !!mapa, simulacion, desplazaVista, deshace, duplica: (c) => copiaDe(c, 0.6, 0.6), abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), controlMan, estadoMan, pivoteDe, giraSobre, alturaEn, alturasCoche, admiteCoche, trazaDesde, ponTecho, ajustaTecho, barrerasPiso, acopla, encaja, acopla, miniaturaDe: (id) => { const d = CATALOGO.find((q) => q.id === id); return d && d.forma !== "modelo" ? miniatura(d) : ""; }, listaCotas: () => [...new Set(cotas.map((c) => c.nom))].map((n) => ({ nom: n, oc: cotasOcultas.has(n) ? 1 : 0 })), ponCota: (nom, si) => { if (nom === "*") cotasOcultas.clear(); else if (si) cotasOcultas.delete(nom); else cotasOcultas.add(nom); rehaceCotas(); }, CUAD, duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
+  return { goma: empiezaGoma, reproduciendo: () => !!repro, pose: () => pose, planoPant: (x, z) => { const r = lienzoPlano.getBoundingClientRect(), k = r.width / lienzoPlano.width; return [r.left + (lienzoPlano.width / 2 + (x - planoC[0]) * planoEsc) * k, r.top + (lienzoPlano.height / 2 + (z - planoC[1]) * planoEsc) * k]; }, mapaEn: (lat, lon, lado) => { Object.assign(mapaDatos, { lat, lon, lado: lado || 60, x: 0, z: 0, giro: 0, texto: lat + ", " + lon }); return cargaMapa(); }, quitaMapa: () => quitaMapa(true), hayMapa: () => !!mapa, simulacion, desplazaVista, deshace, duplica: (c) => copiaDe(c, 0.6, 0.6), abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), controlMan, estadoMan, pivoteDe, giraSobre, alturaEn, alturasCoche, admiteCoche, trazaDesde, ponTecho, ajustaTecho, barrerasPiso, acopla, encaja, acopla, miniaturaDe: (id) => { const d = CATALOGO.find((q) => q.id === id); return d && d.forma !== "modelo" ? miniatura(d) : ""; }, listaCotas: () => [...new Set(cotas.map((c) => c.nom))].map((n) => ({ nom: n, oc: cotasOcultas.has(n) ? 1 : 0 })), ponCota: (nom, si) => { if (nom === "*") cotasOcultas.clear(); else if (si) cotasOcultas.delete(nom); else cotasOcultas.add(nom); rehaceCotas(); }, CUAD, duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
 }
