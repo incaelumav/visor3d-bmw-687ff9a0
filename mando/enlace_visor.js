@@ -137,7 +137,7 @@ export function iniciaMando(v, opciones = {}) {
   }
 
   // ---------- Órdenes del mando ----------
-  let panG = { g: 0, sx: 0, sy: 0 }, padT = 0;
+  let panG = { g: 0, sx: 0, sy: 0 }, padT = 0, turnoMinis = 0;
   let canal = null, sala = "", ultFirma = "", ultCam = "", ultPose = "", camDelMando = 0, recibidos = 0;
   const visto = { cam: 0, mueve: 0, coche: 0 };                      // número del último mensaje atendido de cada clase: uno atrasado no pisa a uno nuevo
   const alDia = (m) => { if (!num(m.n)) return true; if (m.n < visto[m.t]) return false; visto[m.t] = m.n; return true; };
@@ -196,6 +196,11 @@ export function iniciaMando(v, opciones = {}) {
       for (const o of l) { if (m.t === "oculta") { o.oculta = !!m.si; r.situa(o); } else o.fija = !!m.si; }
       mandaEstado(); return;                                         // sigue elegido: así se puede volver a enseñar o soltar desde el mismo botón
     }
+    if (m.t === "minis") {                                           // las miniaturas de las figuras hechas por código (los modelos 3D ya traen la suya): de seis en seis, sin atascar el visor
+      if (!r.miniaturaDe || !r.CATALOGO) return; const ids = r.CATALOGO.filter((d) => d.forma !== "modelo").map((d) => d.id), turno = ++turnoMinis; let i = 0;
+      (function tanda() { if (turno !== turnoMinis || !canal || !canal.enlazado()) return; const l = []; for (; i < ids.length && l.length < 6; i++) { const u = r.miniaturaDe(ids[i]); if (u && u.length < 60000) l.push([ids[i], u]); } if (l.length) canal.manda({ t: "minis", l }); if (i < ids.length) setTimeout(tanda, 90); })();
+      return;
+    }
     if (m.t === "conduce") { if (puedeMover() && r.conduce) r.conduce(!!m.si); padT = 0; mandaEstado(); return; }      // conducir el coche desde el mando
     if (m.t === "pad") { const d = r.conduciendo && r.conduciendo(); if (d && d.pad) { d.pad.gas = m.gas ? 1 : 0; d.pad.atras = m.atras ? 1 : 0; d.pad.izq = m.izq ? 1 : 0; d.pad.der = m.der ? 1 : 0; padT = performance.now(); } return; }
     if (m.t === "rebob") { const d = r.conduciendo && r.conduciendo(); if (d) { d.rebob = !!m.si; padT = performance.now(); } return; }
@@ -235,7 +240,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=7";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=8";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {

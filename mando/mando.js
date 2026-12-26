@@ -152,7 +152,8 @@ function inicia() {
 
   function recibe(m) {
     if (m.t === "pong") { const t0 = ecos.get(m.n); if (t0) { ida = performance.now() - t0; ecos.delete(m.n); pintaEstado(); } return; }
-    if (m.t === "cat") { cat = Array.isArray(m.l) ? m.l : []; versionVisor = m.v; if (hojaViva === "anade") abreAnade(); if (fan && !fan.gesto) cierraFan(); return; }
+    if (m.t === "cat") { cat = Array.isArray(m.l) ? m.l : []; versionVisor = m.v; if (hojaViva === "anade") abreAnade(); if (fan && !fan.gesto) cierraFan(); canal.manda({ t: "minis" }); return; }
+    if (m.t === "minis") { if (Array.isArray(m.l)) for (const q of m.l) if (Array.isArray(q) && typeof q[1] === "string" && q[1].startsWith("data:image/png;base64,")) { minis.set(q[0], q[1]); for (const im of cuerpo.querySelectorAll("img[data-id]")) if (im.dataset.id === q[0]) { im.src = q[1]; im.hidden = false; if (im.previousElementSibling) im.previousElementSibling.hidden = true; } } return; }
     if (m.t === "cam") { if (!arB && performance.now() > miaCam) { cam.az = m.az; cam.pol = m.pol; cam.r = m.r; ponZoom(); pinta(); } return; }
     if (m.t === "pose") { if (performance.now() > miaPose) { S.pose = { x: m.x, z: m.z, g: m.g }; pinta(); } return; }
     if (m.t === "foto") { const im = new Image(); im.onload = () => { foto = im; fotoMargen = +m.margen || 0; pinta(); }; if (typeof m.url === "string" && m.url.startsWith("data:image/")) im.src = m.url; return; }
@@ -432,18 +433,32 @@ function inicia() {
 
   // Añadir: el catálogo lo manda el visor, así que lo que se añada al visor aparece aquí sin tocar el mando.
   const CATS = { personas: "Personas", ninos: "Niños", perros: "Perros", maletas: "Maletas", bebe: "Bebé", calle: "Calle", varios: "Cosas", medida: "A medida", coches: "Coches", vehiculos: "Vehículos" };
+  // Añadir: una pestaña por familia (las mismas que el botón "+") y dentro una casilla por cosa, con su figura. Se cambia de pestaña tocándola o pasando el dedo de lado.
+  const minis = new Map(), imgDe = (d) => d.mini ? "../flycase/coches/mini/" + d.mini + ".png" : minis.get(d.id) || "";
+  let pestana = "", pasaPestana = null;
   function abreAnade(aCat) {
-    const y = montaHoja("anade", "Añadir");
+    const y = montaHoja("anade", "Añadir"); pasaPestana = null;
     if (!cat.length) { cuerpo.append(el("p", { textContent: enlazado ? "El visor todavía está cargando las figuras. Espera un momento." : "Todavía no hay enlace con la pantalla." })); return; }
-    const porCat = new Map(); for (const k of Object.keys(CATS)) porCat.set(k, []); for (const d of cat) { if (!porCat.has(d.cat)) porCat.set(d.cat, []); porCat.get(d.cat).push(d); }
+    const por = new Map(); for (const d of cat) { const k = OBRA[d.id] ? "construir" : JUNTA[d.cat] || d.cat; if (!por.has(k)) por.set(k, []); por.get(k).push(d); }
+    const tabs = CATS_FAN.filter(([k]) => por.has(k)); for (const k of por.keys()) if (!tabs.some((q) => q[0] === k)) tabs.push([k, CATS[k] || k, "lista"]);
+    const mismo = typeof aCat !== "string" && por.has(pestana); if (typeof aCat === "string" && por.has(aCat)) pestana = aCat; if (!por.has(pestana)) pestana = tabs[0][0];
     chips.hidden = false;
-    for (const [k, lista] of porCat) {
-      if (!lista.length) continue; const h = el("h3", { textContent: CATS[k] || k }), fila = el("div", { className: "fila" });
-      for (const d of lista) fila.append(pulsa(d.nombre, () => { canal.manda({ t: "pon", id: d.id, aqui: 1 }); cierraHoja(); }, null, d.medida || ""));
-      h.dataset.k = k; cuerpo.append(h, fila); chips.append(pulsa(CATS[k] || k, () => h.scrollIntoView({ block: "start", behavior: "smooth" })));
-    }
-    cuerpo.scrollTop = y; const ir = typeof aCat === "string" && [...cuerpo.querySelectorAll("h3")].find((h) => h.dataset.k === aCat); if (ir) ir.scrollIntoView({ block: "start" });
+    const pinta = (arriba) => {
+      chips.textContent = ""; cuerpo.textContent = ""; const ico = (tabs.find((q) => q[0] === pestana) || [])[2] || "lista";
+      for (const [k, nom] of tabs) { const b = pulsa(nom, () => { pestana = k; pinta(true); }, k === pestana); chips.append(b); if (k === pestana) chips.scrollLeft = b.offsetLeft - chips.clientWidth / 2 + b.offsetWidth / 2; }
+      const reja = el("div", { className: "reja" });
+      for (const d of por.get(pestana)) {
+        const b = el("button", { type: "button", className: "ficha" }), u = imgDe(d), hueco = el("div", { className: "sinFoto" }), im = el("img", { alt: "" }); hueco.innerHTML = icoDe(OBRA[d.id] ? OBRA[d.id][1] : ico); im.dataset.id = d.id; if (u) { im.src = u; hueco.hidden = true; } else im.hidden = true;
+        b.append(hueco, im, el("span", { textContent: OBRA[d.id] ? OBRA[d.id][0] : d.nombre })); if (d.medida) b.append(el("small", { textContent: d.medida }));
+        b.addEventListener("click", () => { canal.manda({ t: "pon", id: d.id, aqui: 1 }); cierraHoja(); }); reja.append(b);
+      }
+      cuerpo.append(reja); cuerpo.scrollTop = arriba ? 0 : y;
+    };
+    pasaPestana = (d) => { const i = tabs.findIndex((q) => q[0] === pestana), j = i + d; if (j < 0 || j >= tabs.length) return; pestana = tabs[j][0]; pinta(true); };
+    pinta(!mismo);
   }
+  { let s = null; cuerpo.addEventListener("pointerdown", (e) => { s = hojaViva === "anade" ? { x: e.clientX, y: e.clientY } : null; });      // pasar el dedo de lado: la pestaña de al lado
+    cuerpo.addEventListener("pointerup", (e) => { if (!s || !pasaPestana) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; s = null; if (Math.abs(dx) > 56 && Math.abs(dx) > 1.8 * Math.abs(dy)) { sinClic = performance.now() + 400; pasaPestana(dx < 0 ? 1 : -1); } }); }
 
   // Escenas: maniobras del coche, aparcamientos ya montados y ayudas (cuadrícula, medidas, demostración).
   function abreEscenas() {
@@ -642,7 +657,7 @@ function inicia() {
   const JUNTA = { ninos: "personas", coches: "vehiculos" };
   function itemsMas() {
     const por = new Map(); for (const d of cat) { const k = OBRA[d.id] ? "construir" : JUNTA[d.cat] || d.cat; if (!por.has(k)) por.set(k, []); por.get(k).push(d); }
-    const hoja = (d, i) => ({ t: OBRA[d.id] ? OBRA[d.id][0] : d.nombre, i: OBRA[d.id] ? OBRA[d.id][1] : i, img: d.mini ? "../flycase/coches/mini/" + d.mini + ".png" : "", h: () => canal.manda({ t: "pon", id: d.id, aqui: 1 }) });
+    const hoja = (d, i) => ({ t: OBRA[d.id] ? OBRA[d.id][0] : d.nombre, i: OBRA[d.id] ? OBRA[d.id][1] : i, img: OBRA[d.id] ? "" : imgDe(d), h: () => canal.manda({ t: "pon", id: d.id, aqui: 1 }) });
     const l = [];
     for (const [k, nom, i] of CATS_FAN) { const lista = por.get(k); if (!lista || !lista.length) continue;
       l.push({ t: nom, i, sub: () => { const s = lista.slice(0, lista.length > 11 ? 10 : 11).map((d) => hoja(d, i)); if (lista.length > 11) s.push({ t: "Más…", i: "mas", h: () => abreAnade(k) }); return s; } }); }

@@ -102,7 +102,7 @@ body.sinEnlace .esq, body.sinEnlace #bolaCaja, body.sinEnlace #plano, body.sinEn
 #abanico .tit { position: absolute; left: 12px; right: 12px; top: 8px; height: 16px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--tenue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #abanico .tit b { color: var(--acento); font-weight: 600; }
 #abanico .b { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 12px; background: #2a3036; border: 1px solid var(--linea); color: var(--texto); font-size: 11.5px; font-weight: 600; line-height: 1.1; text-align: center; pointer-events: none; overflow: hidden; padding: 3px 4px; }
-#abanico .b svg { width: 22px; height: 22px; flex: none; } #abanico .b img { width: 52px; height: 26px; object-fit: contain; flex: none; }
+#abanico .b svg { width: 22px; height: 22px; flex: none; } #abanico .b img { width: 56px; height: 32px; object-fit: contain; flex: none; }
 #abanico .b span { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 #abanico .b.sub::after { content: "▸"; position: absolute; right: 5px; top: 3px; font-size: 10px; color: var(--acento); }
 #abanico .b.on { background: var(--acento); border-color: var(--acento); color: #14171a; }
@@ -126,6 +126,14 @@ small { color: var(--tenue); font-size: 12px; }
 #hojaCuerpo { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-bottom: 6px; }
 #hojaCuerpo h3 { font-size: 13px; color: var(--tenue); font-weight: 500; margin: 12px 0 6px; }
 #hojaCuerpo h3:first-child { margin-top: 2px; }
+#hojaCuerpo { touch-action: pan-y; }
+#hojaChips button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: #14171a; }
+/* Añadir: una pestaña por familia y, dentro, una casilla por cosa con su figura */
+#hojaCuerpo .reja { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+#hojaCuerpo .ficha { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px 7px; font-size: 12.5px; line-height: 1.15; text-align: center; min-height: 104px; }
+#hojaCuerpo .ficha img { width: 100%; height: 58px; object-fit: contain; }
+#hojaCuerpo .ficha .sinFoto { height: 58px; display: grid; place-items: center; color: var(--tenue); } #hojaCuerpo .ficha .sinFoto svg { width: 30px; height: 30px; }
+#hojaCuerpo .ficha small { font-size: 10.5px; color: var(--tenue); }
 #hojaCuerpo .fila { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #hojaCuerpo .fila button { font-size: 14px; text-align: left; line-height: 1.2; }
 #hojaCuerpo .fila button small { display: block; margin-top: 2px; }
@@ -216,6 +224,6 @@ body.sinSala #estado { display: none; }
   <button type="button" id="bApp" hidden>Pantalla completa y aplicación</button>
 </div></div>
 <div id="escaner" hidden><video playsinline muted></video><div class="marco"></div><p>Apunta al QR de la pantalla del ordenador</p><button type="button" id="bEscCierra">Cancelar</button></div>
-<script type="module" src="mando.js?v=7"></script>
+<script type="module" src="mando.js?v=8"></script>
 </body>
 </html>
