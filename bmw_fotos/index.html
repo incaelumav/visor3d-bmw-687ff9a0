@@ -1154,8 +1154,8 @@ let refs = null;
 const movil = new THREE.Group(); escena.add(movil); movil.add(grupos.solo, grupos.detalle);
 movil.add(sombra);                                    // la sombra va con el coche
 let sombraPrestada = false;
-function mueveCoche(x, z, giro, vol) {                     // en metros y radianes, respecto a su sitio
-  movil.position.set(x * 0.9, 0, z * 0.9); movil.rotation.y = giro;
+function mueveCoche(x, z, giro, vol, y, cab, bal) {        // en metros y radianes, respecto a su sitio; y, cabeceo y balanceo, cuando sube a una rampa o a un suelo elevado
+  movil.position.set(x * 0.9, (y || 0) * 0.9, z * 0.9); movil.rotation.set(bal || 0, giro, cab || 0, "YZX");
   const m = !!(x || z || giro); document.body.classList.toggle("maniobra", m);
   // En el estudio la sombra está pintada en el suelo: mientras el coche se mueve se cambia por una que va debajo de él.
   if (m && !sombraPrestada && (suelo.visible || modo === "calle") && !sombra.visible) { sombraPrestada = true; suelo.material.map = suelo.userData.sin; sombra.visible = true; }
