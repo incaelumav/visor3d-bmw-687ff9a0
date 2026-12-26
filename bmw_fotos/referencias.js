@@ -1035,7 +1035,10 @@ export async function iniciaReferencias(v) {
   const PASOS = 50, hist = []; let histPos = -1, reponiendo = false, histT = 0;
   const fichaDe = (c) => { const o = { id: c.def.id, opt: c.opt }; for (const k in c) { const x = c[k]; if (k !== "previa" && k !== "toca" && (x === null || ["number", "string", "boolean"].includes(typeof x))) o[k] = x; } return o; };
   const deHist = (c) => !c.previa && !c.deEscena;
-  function fotoEstado() { return JSON.stringify({ c: cosas.filter(deHist).map(fichaDe), p: !maniobra || maniobra.tipo === "colocado" ? [pose.x, pose.z, pose.g] : null }); }
+  // También se recuerdan la cuadrícula (puesta o no, y sus ajustes) y las cotas (a la vista, de qué lado, lo opacas que van y cuáles están escondidas).
+  const fotoCuad = () => { try { const o = {}; for (const k in CUAD) if (["number", "string", "boolean"].includes(typeof CUAD[k])) o[k] = CUAD[k]; return [conCuadro, o]; } catch (err) { return null; } };
+  const fotoCotas = () => { try { return [conMedidas, ladoCotas, opacoCotas, [...cotasOcultas].sort()]; } catch (err) { return null; } };
+  function fotoEstado() { return JSON.stringify({ c: cosas.filter(deHist).map(fichaDe), p: !maniobra || maniobra.tipo === "colocado" ? [pose.x, pose.z, pose.g] : null, q: fotoCuad(), m: fotoCotas() }); }
   function anota() { if (reponiendo || previaC || arr || arrPlano) return; const s = fotoEstado(); if (s === hist[histPos]) return; hist.length = histPos + 1; hist.push(s); while (hist.length > PASOS + 1) hist.shift(); histPos = hist.length - 1; }
   function repone(s) {
     reponiendo = true;
@@ -1048,6 +1051,8 @@ export async function iniciaReferencias(v) {
       cosas.sort((a, b) => (orden.has(a.n) ? orden.get(a.n) : 1e9) - (orden.has(b.n) ? orden.get(b.n) : 1e9));
       sel = sel.filter((o) => cosas.includes(o)); if (!cosas.includes(elegida)) elegida = sel[0] || null; firmaSel = null;
       if (E.p && (Math.abs(E.p[0] - pose.x) > 1e-6 || Math.abs(E.p[1] - pose.z) > 1e-6 || Math.abs(E.p[2] - pose.g) > 1e-6)) { if (!E.p[0] && !E.p[1] && !E.p[2] && maniobra && maniobra.tipo === "colocado") quitaManiobra(); else if (puedeManiobrar && !(maniobra && maniobra.paso)) colocaCoche(E.p[0], E.p[1], E.p[2] * 180 / Math.PI); }
+      if (E.q && JSON.stringify(E.q) !== JSON.stringify(fotoCuad())) { Object.assign(CUAD, E.q[1]); if (cuadro || E.q[0]) haceCuadro(); ponCuadricula(E.q[0]); if (panelCuad.children.length > 1) panelCuad.lastChild.replaceWith(ajustesCuadro()); }
+      if (E.m && JSON.stringify(E.m) !== JSON.stringify(fotoCotas())) { ladoCotas = E.m[1]; opacoCotas = E.m[2]; cotasOcultas.clear(); for (const n of E.m[3]) cotasOcultas.add(n); if (E.m[0] !== conMedidas) medidas(E.m[0]); if (montadas) rehaceCotas(); }
       for (const c of cosas) situa(c); pintaPanel(); pintaPlano(); pide();
     } finally { reponiendo = false; }
   }
