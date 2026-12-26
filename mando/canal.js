@@ -4,6 +4,8 @@
 //   via "peer"  Conexión directa entre los dos aparatos (WebRTC). Para presentarse usan el servicio público gratuito de PeerJS
 //               (0.peerjs.com): solo interviene al principio y solo ve el código de la sala y las direcciones IP. Lo que se
 //               manda después va cifrado de un aparato al otro. Es la manera de verdad (móvil + ordenador).
+//               Si las dos redes no dejan conectar directamente, los mensajes van por un puente: la mensajería de Metered (repetidor.js),
+//               cifrados con una clave que sale del código de la sala. Es más lento (unas 7 tandas por segundo) y gasta cupo.
 //   via "bc"    BroadcastChannel: de pestaña a pestaña del mismo navegador. Repuesto para probar en local sin internet.
 //
 // Uso: const c = abreCanal({ sala, papel: "visor" | "mando", via, recibe: (mensaje) => {}, estado: (texto, enlazado, fase) => {} });
@@ -87,7 +89,9 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
     let Peer = null, peer = null, con = null, pend = null, rapido = null, rapidoVivo = false, tPeer = -1e9, tCon = -1e9, tRec = -1e9, fallosId = 0, arrancando = false, sinPaso = 0, conRepetidor = false;
     // Sin paso directo: los dos aparatos se han encontrado (el servicio de presentación funciona), pero sus redes no dejan abrir la conexión entre ellos.
     // Pasa sobre todo con el móvil en datos y la pantalla en otra red: no hay repetidor gratuito que haga de puente. Se dice claro y se sigue intentando.
-    const noPasa = () => { sinPaso++; if (!enlazado && !fuera && !cerrado) di(papel === "visor" ? "Un móvil intenta enlazar, pero su red y esta no dejan conectar directamente" : "La pantalla está, pero no hay paso directo hasta ella", false, "sinpaso"); };
+    const noPasa = () => { sinPaso++;
+      if (PUENTE && !cerrado && !fuera) { abrePuente(); if (!enlazado && ahora() - puT0 < 20000) { di("Sin paso directo: enlazando por el repetidor…", false, "buscando"); return; } }
+      if (!enlazado && !fuera && !cerrado) di(papel === "visor" ? "Un móvil intenta enlazar, pero su red y esta no dejan conectar directamente" : "La pantalla está, pero no hay paso directo hasta ella", false, "sinpaso"); };
     const cierraCon = (c) => { if (!c) return; try { if (c._rap) c._rap.close(); } catch (err) { /* nada */ } try { c.close(); } catch (err) { /* nada */ } };
     // Canal rápido: un segundo canal de datos sobre la misma conexión, sin orden ni reenvíos, para lo que caduca (cámara, arrastre).
     // Se abre "acordado" (los dos lados lo crean con el mismo número) para que PeerJS no lo confunda con el suyo.
@@ -99,13 +103,91 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
         c._rap = ch; rapido = ch;
       } catch (err) { console.warn("Mando: sin canal rápido; todo irá por el seguro", err); }
     };
+    // ---------- Puente: cuando no hay paso directo, los mensajes van por la mensajería de Metered (ver repetidor.js) ----------
+    // Cada lado se apunta a un canal cuyo nombre sale del código de la sala, y todo va cifrado (AES-GCM) con una clave que también sale de él:
+    // el servicio lleva los mensajes sin poder leerlos. Para gastar poco cupo, lo que hay que mandar se junta y sale como mucho cada 150 ms.
+    const PUENTE = /^pk_[A-Za-z0-9_]{16,120}$/.test(String(REPETIDOR.puente || "")) ? REPETIDOR.puente : "";
+    let pu = null, puLista = false, puVivo = false, puQuiere = false, puT0 = 0, puClave = null, puCanal = "", puFila = [], puSal = Promise.resolve(), puEnt = Promise.resolve(), puN = 0, puUltEnvio = 0, puCupo = false, puReabre = 0, puEnviados = 0;
+    const puMapa = new Map(), puTrozos = new Map();
+    const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
+    const aB64 = (u) => { let t = ""; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(t); };
+    const deB64 = (t) => { const b = atob(t), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+    const puPrepara = async () => {
+      if (puClave) return; const te = new TextEncoder();
+      puCanal = "v3d-" + hex(await crypto.subtle.digest("SHA-256", te.encode("visor3d-canal|1|" + sala))).slice(0, 40);
+      puClave = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", te.encode("visor3d-puente|1|" + sala)), "AES-GCM", false, ["encrypt", "decrypt"]);
+    };
+    const puPublica = (data) => { if (pu && puLista && pu.readyState === 1) { try { pu.send(JSON.stringify({ type: "publish", channel: puCanal, data, requestId: "p" + (++puN) })); puUltEnvio = ahora(); puEnviados++; } catch (err) { /* el siguiente lo intenta otra vez */ } } };
+    // Cifra una tanda de mensajes y la publica (en trozos si no cabe en un mensaje del servicio, que admite 64 KB).
+    const puEnvia = (lista) => { puSal = puSal.then(async () => {
+      if (!pu || !puLista) return; const iv = crypto.getRandomValues(new Uint8Array(12));
+      const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, puClave, new TextEncoder().encode(JSON.stringify(lista))));
+      const todo = new Uint8Array(12 + c.length); todo.set(iv); todo.set(c, 12); const t = aB64(todo), T = 40000;
+      if (t.length <= T) puPublica({ de: papel, c: t });
+      else { const k = ++puN, n = Math.ceil(t.length / T); for (let i = 0; i < n; i++) puPublica({ de: papel, k, i, n, c: t.slice(i * T, (i + 1) * T) }); }
+    }).catch((err) => console.warn("Mando: no se pudo mandar por el repetidor", err)); };
+    const puVacia = () => {
+      if (!pu || !puLista || (!puFila.length && !puMapa.size)) return;
+      const l = puFila.concat([...puMapa.values()]); puFila = []; puMapa.clear();
+      let tanda = [], peso = 0; for (const m of l) { const p = JSON.stringify(m).length; if (tanda.length && peso + p > 24000) { puEnvia(tanda); tanda = []; peso = 0; } tanda.push(m); peso += p; }
+      if (tanda.length) puEnvia(tanda);
+    };
+    let puPing = -1e9;
+    const puPon = (m, caduca) => {
+      if (m.t === "ping") { if (ahora() - puPing < 5000) return; puPing = ahora(); }      // por el puente, el "¿sigues ahí?" del mando va cada 5 s, no cada segundo: cada mensaje cuenta en el cupo
+      if (caduca) puMapa.set(m.t, m); else puFila.push(m); };      // de lo que caduca (cámara, arrastre) solo sale el último valor de cada clase
+    const puRecibe = (d) => { puEnt = puEnt.then(async () => {
+      if (!d || d.de !== otro || typeof d.c !== "string" || !puClave) return; let t = d.c;
+      if (d.n > 1) {                                                 // un mensaje que vino en trozos
+        if (!(d.n <= 64) || !(d.i >= 0 && d.i < d.n)) return; let g = puTrozos.get(d.k);
+        if (!g) { g = { n: d.n, p: [], hay: 0 }; puTrozos.set(d.k, g); if (puTrozos.size > 8) puTrozos.delete(puTrozos.keys().next().value); }
+        if (g.p[d.i] === undefined) { g.p[d.i] = d.c; g.hay++; } if (g.hay < g.n) return; puTrozos.delete(d.k); t = g.p.join("");
+      }
+      const u = deB64(t), claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: u.subarray(0, 12) }, puClave, u.subarray(12));
+      const lista = JSON.parse(new TextDecoder().decode(claro)); if (!Array.isArray(lista) || cerrado || fuera) return;
+      if (con && con.open) return;                                   // ya hay conexión directa: el puente no hace falta
+      const nuevo = !puVivo; puVivo = true; puCupo = false;
+      if (nuevo) { puPon({ t: "_lat" }); puVacia(); }               // contesta en el acto, para que el otro lado también se dé por enlazado
+      for (const m of lista) llega(m);
+    }).catch(() => { /* no es de esta sala, o llegó roto */ }); };
+    const abrePuente = async () => {
+      if (!PUENTE || cerrado || fuera) return; if (!puQuiere) { puQuiere = true; puT0 = ahora(); }
+      if (pu || ahora() < puReabre) return; puReabre = ahora() + 3000;
+      try { await puPrepara(); } catch (err) { console.warn("Mando: este navegador no puede cifrar; no se usa el repetidor", err); puQuiere = false; return; }
+      if (pu || cerrado || !puQuiere) return;
+      let w; try { w = new WebSocket("wss://rms.metered.ca/v1?key=" + encodeURIComponent(PUENTE)); } catch (err) { return; }
+      pu = w; puLista = false;
+      const lista = () => { if (puLista || w !== pu) return; puLista = true; if (papel === "mando") { puPon({ t: "_lat" }); puVacia(); } };      // el mando saluda; la pantalla espera a oírle
+      w.onmessage = (e) => {
+        if (w !== pu) return; let f; try { f = JSON.parse(e.data); } catch (err) { return; }
+        if (f.type === "welcome") { try { w.send(JSON.stringify({ type: "subscribe", channel: puCanal, requestId: "s" })); } catch (err) { /* se reabre */ } return; }
+        if (f.type === "ack" && f.requestId === "s") { if (f.ok === false) console.warn("Mando: el repetidor no deja apuntarse al canal", f); else lista(); return; }
+        if (f.type === "presence" && f.channel === puCanal) { lista(); return; }
+        if (f.type === "message" && f.channel === puCanal) { puRecibe(f.data); return; }
+        if (f.type === "error") { if (f.code === "over_message_quota") puCupo = true; console.warn("Mando: el repetidor avisa", f.code || f); return; }
+        if (f.type === "going_away") puReabre = ahora() + Math.min(30000, +f.retryAfterMs || 3000);
+      };
+      w.onclose = () => { if (w === pu) { pu = null; puLista = false; } };
+      w.onerror = () => { /* onclose lo recoge */ };
+    };
+    const cierraPuente = () => { puQuiere = false; puVivo = false; puLista = false; puFila = []; puMapa.clear(); const w = pu; pu = null; if (w) { try { w.close(); } catch (err) { /* nada */ } } };
+    const tPu = setInterval(() => {
+      if (cerrado) return; const a = ahora();
+      if (puQuiere && !pu) abrePuente();
+      if (!pu || !puLista || (con && con.open)) return;
+      const cada = puVivo ? 6000 : papel === "mando" ? (a - puT0 < 60000 ? 4000 : 15000) : 0;      // latidos: pocos, que cada mensaje cuenta en el cupo
+      if (cada && a - puUltEnvio > cada && !puFila.length && !puMapa.size) puPon({ t: "_lat" });
+      puVacia();
+      if (puVivo && a - ultimo > 20000) { puVivo = false; if (!fuera) di(puCupo ? "El repetidor ha agotado su cupo gratuito de este mes" : papel === "visor" ? "Sin enlace: esperando al móvil…" : "Sin enlace: buscando…", false, puCupo ? "error" : "cortado"); }
+    }, 150);
     const enlaza = (c) => {
       if (con && con !== c) { const viejo = con; if (papel === "visor") { try { viejo.send({ t: "_fuera" }); } catch (err) { /* nada */ } } setTimeout(() => cierraCon(viejo), 400); }     // un solo mando a la vez: manda el último
-      con = c; if (pend === c) pend = null; sinPaso = 0; montaRapido(c); ultimo = ahora(); di("Enlazado", true, "enlazado");
+      con = c; if (pend === c) pend = null; sinPaso = 0; cierraPuente(); montaRapido(c); ultimo = ahora(); di("Enlazado", true, "enlazado");
     };
     const suelta = (c, texto) => { if (c !== con) return; con = null; rapido = null; rapidoVivo = false; cierraCon(c); if (!fuera) di(texto, false, "cortado"); };
     const prepara = (c) => {
       let abrio = false; c.on("open", () => { abrio = true; if (cerrado || fuera) { cierraCon(c); return; } enlaza(c); });
+      if (papel === "visor" && PUENTE) setTimeout(() => { if (!abrio && !cerrado && c !== con && !enlazado) abrePuente(); }, 4000);      // a los 4 s sin abrirse, se va preparando el puente (la directa suele abrir en 1 o 2)
       if (papel === "visor") setTimeout(() => { if (abrio || cerrado || c === con || enlazado) return; noPasa(); setTimeout(() => { if (!enlazado && !cerrado) di("Esperando al móvil…", false, "esperando"); }, 15000); }, 9000);      // llamó un móvil y a los 9 s la conexión sigue sin abrirse
       c.on("data", (m) => {
         if (c !== con) return;
@@ -141,7 +223,8 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
       });
     };
     manda = (m, caduca) => {
-      if (cerrado || !con || !con.open) return;                      // sin enlace no se guarda nada: al volver, el visor lo cuenta todo otra vez
+      if (cerrado) return;
+      if (!con || !con.open) { if (puVivo && pu && puLista) puPon(m, caduca); return; }      // sin conexión directa: por el puente, si lo hay. Sin enlace no se guarda nada: al volver, el visor lo cuenta todo otra vez
       if (caduca && rapidoVivo && rapido && rapido.readyState === "open") { if (rapido.bufferedAmount < 65536) rapido.send(JSON.stringify(m)); return; }
       try { con.send(m); } catch (err) { console.warn("Mando: no se pudo mandar", err); }
     };
@@ -150,7 +233,8 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
       if (cerrado || parado) return; const a = ahora();
       if (!peer || peer.destroyed) { if (a - tPeer > 2500) arrancaPeer(); return; }
       if (peer.disconnected) { if (a - tRec > 3000) { tRec = a; try { peer.reconnect(); } catch (err) { /* se reintenta */ } } }      // se cayó el servicio de presentación: lo ya enlazado sigue
-      if (papel === "mando" && !fuera && !con && peer.open && a - tCon > (pend ? 9000 : 3000)) { if (pend) noPasa(); else if (!enlazado && !sinPaso) di("Buscando la pantalla…", false, "buscando"); conecta(); }
+      if (PUENTE && papel === "mando" && !fuera && !con && pend && !puQuiere && peer.open && a - tCon > 4000) abrePuente();
+      if (papel === "mando" && !fuera && !con && peer.open && a - tCon > (puVivo ? 60000 : pend ? 9000 : 3000)) { if (pend) noPasa(); else if (!enlazado && !sinPaso) di("Buscando la pantalla…", false, "buscando"); conecta(); }
     };
     const tVig = setInterval(vigila, 1000);
     const tLat2 = setInterval(() => {                                // latidos: el rápido sirve además para saber que ese canal está abierto en los dos lados
@@ -160,10 +244,11 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
     }, 1500);
     const alVolver = () => { if (document.visibilityState === "visible") { tCon = Math.min(tCon, ahora() - 5000); vigila(); } };     // al desbloquear el móvil se reintenta en el acto
     document.addEventListener("visibilitychange", alVolver);
-    cierraVia = () => { clearInterval(tVig); clearInterval(tLat2); document.removeEventListener("visibilitychange", alVolver); cierraCon(con); cierraCon(pend); con = pend = null; try { if (peer) peer.destroy(); } catch (err) { /* nada */ } peer = null; };
+    cierraVia = () => { clearInterval(tVig); clearInterval(tLat2); clearInterval(tPu); cierraPuente(); document.removeEventListener("visibilitychange", alVolver); cierraCon(con); cierraCon(pend); con = pend = null; try { if (peer) peer.destroy(); } catch (err) { /* nada */ } peer = null; };
     retoma = () => { if (cerrado) return; fuera = false; parado = false; fallosId = 0; sinPaso = 0; tCon = -1e9; di("Buscando la pantalla…", false, "buscando"); vigila(); };
     // Por dónde va la conexión: directa por la misma red, directa por internet, o a través de un repetidor.
     ruta = async () => {
+      if ((!con || !con.open) && puVivo) return "por el repetidor, cifrada";
       try {
         const st = await con.peerConnection.getStats(); let par = null; const porId = new Map();
         st.forEach((r) => { porId.set(r.id, r); if (r.type === "transport" && r.selectedCandidatePairId) par = r.selectedCandidatePairId; });
@@ -172,7 +257,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
         if (t.includes("relay")) return "por repetidor"; if (t.includes("srflx") || t.includes("prflx")) return "directa, por internet"; return t[0] ? "directa, por la misma red" : "";
       } catch (err) { return ""; }
     };
-    diag = () => ({ via, sinPaso, repetidor: conRepetidor, presentado: !!(peer && peer.open), par: con && con.peerConnection ? con.peerConnection.connectionState : "", rapido: rapidoVivo, id: peer ? peer.id : "" });
+    diag = () => ({ via, sinPaso, repetidor: conRepetidor, puente: !PUENTE ? "no" : puVivo ? "enlazado" : pu ? (puLista ? "abierto" : "abriendo") : puQuiere ? "cerrado" : "sin usar", puenteEnviados: puEnviados, cupo: puCupo, presentado: !!(peer && peer.open), par: con && con.peerConnection ? con.peerConnection.connectionState : "", rapido: rapidoVivo, id: peer ? peer.id : "" });
     di(papel === "visor" ? "Preparando el enlace…" : "Buscando la pantalla…", false, papel === "visor" ? "cargando" : "buscando");
     arrancaPeer();
   }
