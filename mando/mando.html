@@ -48,6 +48,14 @@ button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento);
 #rueda.viva { border-color: var(--acento); color: var(--acento); background: rgba(48, 42, 30, 0.9); }
 #rueda.viva .surcos { background-image: repeating-linear-gradient(to bottom, var(--acento) 0 2px, transparent 2px 9px); }
 body.planoGrande #rueda { visibility: hidden; }
+#rueda { pointer-events: none; }      /* el dibujo no se toca: lo que se toca es su zona, más ancha (.zz) */
+.zz { position: fixed; z-index: 1; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: ns-resize; }
+#zzC { left: calc(50% - 62px); width: 124px; top: var(--cabT); bottom: var(--planoPie); }      /* la del centro: el doble de ancha que el dibujo */
+.zz.lat { top: var(--cabT); bottom: 0; display: flex; }      /* pegadas a los dos lados; la bola y los botones de esquina van por encima */
+#zzI { left: 0; width: calc(46px + var(--sl)); padding-left: var(--sl); } #zzD { right: 0; width: calc(46px + var(--sr)); padding-right: var(--sr); justify-content: flex-end; }
+.zz.lat .tira { width: 20px; margin: 8px 5px; border-radius: 10px; border: 1px solid var(--linea); background: repeating-linear-gradient(to bottom, rgba(214, 222, 228, 0.3) 0 2px, transparent 2px 9px), rgba(35, 40, 45, 0.6); }
+.zz.lat.viva .tira { border-color: var(--acento); background: repeating-linear-gradient(to bottom, var(--acento) 0 2px, transparent 2px 9px), rgba(48, 42, 30, 0.9); }
+body.planoGrande .zz { visibility: hidden; } body.sinEnlace .zz { opacity: 0.4; pointer-events: none; }
 /* El plano: pequeño y a la vista; al tocarlo se agranda y entonces se trabaja dentro de él */
 #plano { position: fixed; z-index: 2; left: calc(50% - min(19vw, 115px)); top: calc(100% - var(--planoPie)); width: min(38vw, 230px); height: var(--planoAlto); border: 1px solid var(--linea); border-radius: 12px; overflow: hidden; background: rgba(27, 31, 35, 0.94); transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease; }
 #plano canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
@@ -125,6 +133,13 @@ small { color: var(--tenue); font-size: 12px; }
 #entrada input:focus { outline: 2px solid var(--acento); outline-offset: 1px; }
 #entrada .codFila button { flex: none; min-height: 46px; padding: 6px 14px; }
 #bEntra { background: var(--acento); border-color: var(--acento); color: #14171a; font-weight: 600; }
+#bEscanea { min-height: 48px; font-size: 16px; font-weight: 600; background: var(--acento); border-color: var(--acento); color: #1b1f23; display: flex; align-items: center; justify-content: center; gap: 10px; }
+#bEscanea svg { width: 22px; height: 22px; }
+#escaner { position: fixed; inset: 0; z-index: 30; background: #000; display: flex; align-items: center; justify-content: center; }
+#escaner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#escaner .marco { position: relative; width: min(62vmin, 300px); aspect-ratio: 1; border: 3px solid var(--acento); border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45); }
+#escaner p { position: absolute; left: 0; right: 0; top: max(12px, var(--st)); margin: 0; text-align: center; color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 1px 4px #000; padding: 0 70px; }
+#escaner button { position: absolute; right: max(12px, var(--sr)); bottom: max(12px, var(--sb)); min-height: 44px; padding: 6px 18px; }
 #bUltima { text-align: left; border-color: var(--acento); color: var(--acento); min-height: 42px; padding: 6px 12px; }
 #bUltima b { font: 600 15px ui-monospace, Consolas, monospace; letter-spacing: 0.05em; }
 #entradaPista { font-size: 12.5px; color: #ff8a80; } #entradaPista:empty { display: none; }
@@ -154,6 +169,9 @@ body.sinSala #estado { display: none; }
   <div class="surcos"></div>
   <span>Alejar</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.8 10.5h5.4"/></svg>
 </div>
+<div class="zz" id="zzC" aria-hidden="true"></div>
+<div class="zz lat" id="zzI" title="Acercar y alejar: desliza arriba o abajo"><div class="tira"></div></div>
+<div class="zz lat" id="zzD" title="Acercar y alejar: desliza arriba o abajo"><div class="tira"></div></div>
 <div id="plano">
   <canvas id="lz"></canvas>
   <div id="elegida"></div>
@@ -174,7 +192,8 @@ body.sinSala #estado { display: none; }
 <div id="hoja" hidden><div id="hojaDentro"><div id="hojaCab"><h2 id="hojaTitulo"></h2><button type="button" id="hojaCierra" aria-label="Cerrar">✕</button></div><div id="hojaChips"></div><div id="hojaCuerpo"></div></div></div>
 <div id="entrada" hidden><div id="entradaDentro">
   <h2>Enlazar con la pantalla</h2>
-  <p>En el visor del ordenador pulsa <b>Móvil</b>. Escribe aquí el código que sale debajo del QR, o pega el enlace entero.</p>
+  <p>En el visor del ordenador pulsa <b>Móvil</b>. Lee el QR con el botón, o escribe el código que sale debajo (también vale pegar el enlace entero).</p>
+  <button type="button" id="bEscanea" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3h2"/></svg>Escanear el QR</button>
   <div class="codFila">
     <input id="codigo" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN" aria-label="Código de la pantalla o enlace">
     <button type="button" id="bPega" hidden>Pegar</button>
@@ -184,6 +203,7 @@ body.sinSala #estado { display: none; }
   <button type="button" id="bUltima" hidden></button>
   <button type="button" id="bApp" hidden>Pantalla completa y aplicación</button>
 </div></div>
-<script type="module" src="mando.js"></script>
+<div id="escaner" hidden><video playsinline muted></video><div class="marco"></div><p>Apunta al QR de la pantalla del ordenador</p><button type="button" id="bEscCierra">Cancelar</button></div>
+<script type="module" src="mando.js?v=5"></script>
 </body>
 </html>

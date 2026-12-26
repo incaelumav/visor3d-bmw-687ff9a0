@@ -133,7 +133,7 @@ export function iniciaPromo(v, api) {
   // ---------- las tomas ----------
   toma("intro", async () => {
     await d.mira(28, 10, 1.5, 0.1); corte("prep"); await espera(0.6);
-    marca("intro", 1); const v = voz("intro"); tarjeta("Visor 3D para concesionarios", "El coche de verdad. En 3D. En tu garaje.", "Escaneado con fotos, con sus medidas reales y un simulador para comprobar si te cabe."); const o = d.orbita(75, 10.4); await espera(5.0); tarjetaFuera(); await o; await v;
+    marca("intro", 1); const v = voz("intro"); tarjeta("Visor 3D para concesionarios", "El coche de verdad. En 3D. En tu garaje.", "Escaneado con fotos, con sus medidas reales y un simulador para comprobar si se adapta a tu espacio."); const o = d.orbita(75, 10.4); await espera(5.0); tarjetaFuera(); await o; await v;
   });
   toma("coche", async () => {
     marca("coche", 1); const v = voz("coche"); rot("El coche", "Escaneado con 158 fotos", "Se gira, se acerca y se recorre en cualquier navegador, sin instalar nada.");
@@ -274,7 +274,7 @@ export function iniciaPromo(v, api) {
   toma("plazas", async () => {
     const r = R(); ancha(); await d.mira(90, 54, 5.6, 0.8, 0.2, [-5, -10]); for (const id of ["glb_megane2", "glb_fiat500", "glb_tesla3", "glb_qashqai", "glb_transit"]) { const c = pone(id, 40, 40, 0); await espera(0.5); r.quita(c); } await espera(1.5);      // se cargan los modelos antes
     rotEl.classList.add("alta"); marca("plazas", 1); const v = voz("plazas"); rot("El editor", "Un aparcamiento, arrastrando una línea", "Va contando las plazas mientras arrastras.");
-    await ruleta(10, -4, 0.8); await sector(4, 0.35); await sector(0, 0.35); await aSuelo(10, -4, 0.5); await clic(); await aSuelo(-10, -4, 1.6); await espera(0.4);
+    await ruleta(10, -4, 0.8); await sector(4, 0.35); await sector(0, 0.35); await sector(0, 0.35); await aSuelo(10, -4, 0.5); await clic(); await aSuelo(-10, -4, 1.6); await espera(0.4);
     rotInfo("En batería, en espiga o en línea: la rueda del ratón cambia el ángulo."); const rueda = (dy) => lienzo.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy, clientX: cx, clientY: cy }));
     rueda(100); mueve(); await espera(0.8); rueda(100); mueve(); await espera(0.8); rueda(-100); rueda(-100); mueve(); await espera(0.6); await clic(); esc(); await espera(0.3);
     await pulsaBoton(botonCon(document.getElementById("refFila"), "Otra enfrente"), 0.7); rotInfo("Otra fila enfrente, con su pasillo, de un clic."); await espera(0.8); curEl.hidden = true;
@@ -353,7 +353,7 @@ export function iniciaPromo(v, api) {
   });
   toma("final", async () => {
     R().simulacion(false); R().ponCuadricula(false, false); await d.mira(30, 11, 1.45, 0.8, undefined, [0, 0]); await espera(0.8);
-    marca("final", 1); const v = voz("final", 1.2); tarjeta("Visor 3D + Simulación", "Verlo, medirlo y saber si cabe.", null, ["El coche real, escaneado con fotos", "Fotos reales en cada detalle", "Medidas y referencias a escala", "Más de 30 vehículos para comparar", "Editor de garajes y aparcamientos", "Cálculo de maniobras con colisiones", "Conducción grabada, como un videojuego", "El móvil como mando"]); const o = d.orbita(-90, 13.5); await v; await espera(0.6);
+    marca("final", 1); const v = voz("final", 1.2); tarjeta("Visor 3D + Simulación", "Verlo, medirlo y comprobar que encaja.", null, ["El coche real, escaneado con fotos", "Fotos reales en cada detalle", "Medidas y referencias a escala", "Más de 30 vehículos para comparar", "Editor de garajes y aparcamientos", "Cálculo de maniobras con colisiones", "Conducción grabada, como un videojuego", "El móvil como mando"]); const o = d.orbita(-90, 13.5); await v; await espera(0.6);
     marca("creditos", 1); tarEl.classList.add("cred"); tarjeta("Créditos", "Modelos 3D de los vehículos de referencia", "De Sketchfab, con licencia CC BY 4.0: «Golf R32», de Nick Broad · «Renault Megane 2», de bicep · «Ford Transit», de Nieve5677 · «Low Poly Mercedes-Benz Citaro 530», de giosassets · «Fiat Abarth 500», de Luquita · «Tesla Model 3», de David_Holiday · «2018 Nissan Qashqai», de 007. Lista completa, con enlaces, en el archivo CREDITOS del visor. Fotos aéreas: PNOA, Instituto Geográfico Nacional. Coche escaneado: BMW Serie 3 de un banco de capturas de prueba.", null, true); await espera(4.6); await o;
     marca("fuera", 0);
   });

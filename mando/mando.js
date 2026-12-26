@@ -94,6 +94,27 @@ function pideCodigo() {
     const bPega = $("bPega"); bPega.hidden = false;
     bPega.addEventListener("click", async () => { try { const t = await navigator.clipboard.readText(); if (t) { campo.value = t.trim().slice(0, 300); if (salaDe(t).sala.length >= 8) entra(); else pista.textContent = "Lo copiado no es un código ni un enlace del mando."; } } catch (err) { pista.textContent = "El navegador no deja leer lo copiado: pégalo a mano en la casilla."; campo.focus(); } });
   }
+  // "Escanear el QR": abre la cámara de atrás y, en cuanto ve el QR del visor, conecta. Lo lee el propio navegador (BarcodeDetector: Chrome y derivados en Android);
+  // donde no lo trae (iPhone), el botón no sale: allí la cámara del teléfono ya lee el QR y abre esta página enlazada.
+  if ("BarcodeDetector" in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    const bEsc = $("bEscanea"), caja = $("escaner"), video = caja.querySelector("video"); let flujo = null, tLee = 0;
+    const cierra = () => { clearTimeout(tLee); if (flujo) { for (const p of flujo.getTracks()) p.stop(); flujo = null; } video.srcObject = null; caja.hidden = true; };
+    bEsc.hidden = false; $("bEscCierra").addEventListener("click", cierra);
+    bEsc.addEventListener("click", async () => {
+      pista.textContent = "";
+      try {
+        const lector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        video.srcObject = flujo; caja.hidden = false; await video.play();
+        const lee = async () => {
+          if (!flujo) return;
+          try { for (const c of await lector.detect(video)) { const q = salaDe(c.rawValue); if (q.sala.length >= 8) { cierra(); va(q.sala, q.via || (via === "bc" ? "bc" : "")); return; } } } catch (err) { /* fotograma sin leer: se prueba el siguiente */ }
+          tLee = setTimeout(lee, 160);
+        };
+        lee();
+      } catch (err) { cierra(); pista.textContent = err && err.name === "NotAllowedError" ? "Sin permiso para usar la cámara: dáselo en el navegador, o escribe el código." : "No se ha podido abrir la cámara: escribe el código."; }
+    });
+  }
   if (ult) { const b = $("bUltima"); b.hidden = false; b.append("Volver a la última pantalla: ", el("b", { textContent: salaBonita(ult.sala) })); b.addEventListener("click", () => va(ult.sala, ult.via || (via === "bc" ? "bc" : ""))); }
 }
 
@@ -479,18 +500,22 @@ function inicia() {
   // Manda lo mismo que el pellizco de dos dedos (la cámara entera, con su distancia): el visor no nota la diferencia. Una vez cogida, el dedo puede salirse de la franja.
   const rueda = $("rueda"), surcos = rueda.querySelector(".surcos"); let rz = null, rzGiro = 0;
   const zoomPor = (f) => { cam.r = entre(cam.r * f, S.lim.rMin, S.lim.rMax); mandaCam(); pinta(); };
-  rueda.addEventListener("pointerdown", (e) => {
-    e.preventDefault(); if (!enlazado || S.demo || rz) return; try { rueda.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
-    rz = { id: e.pointerId, y: e.clientY }; rueda.classList.add("viva");
-  });
-  rueda.addEventListener("pointermove", (e) => {
-    if (!rz || e.pointerId !== rz.id) return; const dy = e.clientY - rz.y; if (!dy) return; rz.y = e.clientY;
-    rzGiro += dy; surcos.style.backgroundPositionY = (rzGiro % 9) + "px";      // los surcos corren con el dedo, como una rueda que gira
-    zoomPor(Math.exp(dy * 0.011));                                   // unos 100 px de recorrido: el triple de cerca (o de lejos)
-  });
-  const sueltaR = (e) => { if (!rz || e.pointerId !== rz.id) return; rz = null; rueda.classList.remove("viva"); mandaCam.ya(); };
-  rueda.addEventListener("pointerup", sueltaR); rueda.addEventListener("pointercancel", sueltaR);
-  rueda.addEventListener("wheel", (e) => { e.preventDefault(); if (!enlazado || S.demo) return; rzGiro -= Math.sign(e.deltaY) * 3; surcos.style.backgroundPositionY = (rzGiro % 9) + "px"; zoomPor(Math.exp(e.deltaY * 0.0012)); }, { passive: false });      // con ratón
+  // Tres zonas de zoom: la del centro (más ancha que su dibujo, para no fallar) y una pegada a cada lado. Lo que manda es dónde se puso el dedo: una vez cogida, puede irse a cualquier parte de la pantalla.
+  for (const z of [$("zzC"), $("zzI"), $("zzD")]) {
+    const luz = z.id === "zzC" ? rueda : z;
+    z.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); if (!enlazado || S.demo || rz) return; try { z.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+      rz = { id: e.pointerId, y: e.clientY, luz }; luz.classList.add("viva");
+    });
+    z.addEventListener("pointermove", (e) => {
+      if (!rz || e.pointerId !== rz.id) return; const dy = e.clientY - rz.y; if (!dy) return; rz.y = e.clientY;
+      rzGiro += dy; surcos.style.backgroundPositionY = (rzGiro % 9) + "px";      // los surcos corren con el dedo, como una rueda que gira
+      zoomPor(Math.exp(dy * 0.011));                                   // unos 100 px de recorrido: el triple de cerca (o de lejos)
+    });
+    const sueltaR = (e) => { if (!rz || e.pointerId !== rz.id) return; rz.luz.classList.remove("viva"); rz = null; mandaCam.ya(); };
+    z.addEventListener("pointerup", sueltaR); z.addEventListener("pointercancel", sueltaR); z.addEventListener("contextmenu", (e) => e.preventDefault());
+    z.addEventListener("wheel", (e) => { e.preventDefault(); if (!enlazado || S.demo) return; rzGiro -= Math.sign(e.deltaY) * 3; surcos.style.backgroundPositionY = (rzGiro % 9) + "px"; zoomPor(Math.exp(e.deltaY * 0.0012)); }, { passive: false });      // con ratón
+  }
 
   // ---------- Menús de las esquinas: se mantiene el botón, sale una bandeja de casillas ordenadas y se desliza el dedo hasta la que se quiere ----------
   // (las que llevan más cosas, "▸", se abren al pararse encima). También vale tocar: un toque corto deja la bandeja abierta y se elige tocando.

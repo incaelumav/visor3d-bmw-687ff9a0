@@ -580,6 +580,7 @@ export async function iniciaReferencias(v) {
     g.updateMatrixWorld(true); c.caja = new THREE.Box3().setFromObject(g);                       // en metros, sin girar ni mover
     c.grupo = g; raiz.add(g); c.lineas = null;
     g.traverse((o) => { o.userData.cosa = c; });
+    if (c.def.suelo || c.def.id === "suelo_pieza") g.traverse((o) => { if (o.material) { o.material.polygonOffset = true; o.material.polygonOffsetFactor = -4; o.material.polygonOffsetUnits = -4; } });      // lo pintado en el suelo gana al mapa aéreo, que va casi a la misma altura
     estilo(c); situa(c);
   }
   function estilo(c) {                                             // cómo se pinta: normal, a través del coche, o (coches) sólido, transparente o de líneas
@@ -1306,6 +1307,11 @@ export async function iniciaReferencias(v) {
     if (toca) return toca.object.userData.cosa;
     const p = enSuelo(0); if (!p) return null; const mas = e.pointerType === "touch" ? 0.22 : 0.08; let mejor = null, dm = Infinity;
     for (const c of cosas) { if (c.oculta || c.fija || c.def.suelo || c.def.esCoche || c.def.vehiculo || c.y > 0.3 || radioDe(c) > 0.9) continue; const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < radioAro(c) + mas && d < dm) { mejor = c; dm = d; } }
+    if (!mejor && document.body.classList.contains("refSim") && !(cocheListo && puedeManiobrar && cocheEn())) for (const c of cosas) {      // las plazas pintadas: por sus rayas, o por dentro si ya está elegida
+      if (c.oculta || c.fija || c.def.forma !== "plaza") continue; const r = rectDe(c), cg = Math.cos(r.g), sg = Math.sin(r.g), dx = p.x - r.cx, dz = p.z - r.cy, lx = Math.abs(dx * cg - dz * sg), lz = Math.abs(dx * sg + dz * cg), fuera = mas + 0.1;
+      if (lx > r.hx + fuera || lz > r.hy + fuera) continue; const borde = Math.min(Math.abs(lx - r.hx), Math.abs(lz - r.hy)), d = Math.hypot(dx, dz);
+      if ((c === elegida || sel.includes(c) || borde < 0.2 + mas) && d < dm) { mejor = c; dm = d; }
+    }
     return mejor;
   }
   let recienArrastrado = 0;
@@ -2329,7 +2335,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     const P = (id, t) => ({ t, i: ICP[id], h: (p) => usa({ tipo: "pieza", nombre: t, id }, p) });
     return [T("Pared"), T("Habitación"), T("Bordillo"),
       { t: "Piezas", i: "piezas", sub: [P("columna", "Columna"), P("rampa", "Rampa"), P("mueble", "Bulto"), T("Muro bajo")] },
-      { t: "Plazas", i: "plazas", sub: [{ t: "Fila de plazas", i: "fila", h: (p) => usa({ tipo: "fila", nombre: "Fila de plazas" }, p) }, P("plaza", "Plaza suelta"), { t: "Línea pintada", i: "linea", h: (p) => usa({ tipo: "trazo", nombre: "Línea pintada", tz: ["Línea pintada", 0.01, "pintura"] }, p) }] },
+      { t: "Plazas", i: "plazas", sub: [{ t: "Fila de plazas", i: "fila", sub: ANG_FILA.map(([ang, tx]) => ({ t: tx[0].toUpperCase() + tx.slice(1), i: "fila", h: (p) => usa({ tipo: "fila", nombre: "Fila " + tx, ang }, p) })) }, P("plaza", "Plaza suelta"), { t: "Línea pintada", i: "linea", h: (p) => usa({ tipo: "trazo", nombre: "Línea pintada", tz: ["Línea pintada", 0.01, "pintura"] }, p) }] },
       { t: "Techos", i: "techos", sub: [P("techo", "Techo"), P("tejado", "Tejado")] },
       T("Suelo"),
       ultimaRul ? { t: "Otra: " + ultimaRul.nombre, i: "repetir", h: (p) => usa(Object.assign({}, ultimaRul), p) } : { t: "Repetir lo último", i: "repetir", apagado: true }];
@@ -2386,9 +2392,9 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   function atrasRuleta() { if (!rul) return; if (rul.pila.length) { const [items, titulo] = rul.pila.pop(); rul.items = items; rul.titulo = titulo; rul.sobre = -1; pintaRuleta(); } else cierraRuleta(); }
   // -- las herramientas: trazar, pintar una fila de plazas, mover lo que se lleva en el cursor. Siguen puestas hasta Esc o un clic derecho.
   function usa(h, p) {
-    ultimaRul = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, id: h.id };
+    ultimaRul = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, id: h.id, ang: h.ang };
     if (h.tipo === "pieza") { const antes = callado; callado = true; const c = pon(h.id); callado = antes; if (p) { c.x = Math.round(p.x * 20) / 20; c.z = Math.round(p.z * 20) / 20; situa(c); } elige(c, false); empiezaMueve([c], c, true); herr.nombre = h.nombre; pintaHerr(); return; }      // la pieza va con el cursor: un clic la planta, Esc la quita
-    dejaHerr(); herr = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, a: null, b: null, ang: fila ? fila.ang : 90, lado: 1, ancho: fila ? fila.ancho : 2.5, largo: fila ? fila.largo : 5 };
+    dejaHerr(); herr = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, a: null, b: null, ang: h.ang != null ? h.ang : fila ? fila.ang : 90, lado: 1, ancho: fila ? fila.ancho : 2.5, largo: fila ? fila.largo : 5 };
     if (p) { herr.cur = puntoHerr(p); previa(); }      // desde la ruleta no se planta nada: la muestra va con el cursor y el primer clic izquierdo marca dónde empieza
     pintaHerr();
   }
@@ -2560,6 +2566,7 @@ body.refConduce #refHerr, body.refConduce #refFila { display: none; }
   }
   botonSim.addEventListener("click", () => simulacion(true)); botonSale.addEventListener("click", () => simulacion(false));
   document.head.appendChild(Object.assign(document.createElement("style"), { textContent: `
+body.refSim #zonas, body.refSim #fotoPuntos { display: none !important; }      /* en Simulación los puntos de interés se apagan solos; al salir vuelven como estaban */
 body:not(.refSim) :is(#refBoton, #refMedidas, #refCuadricula, #refEdicion, #refConducir, #refManiobras, #mandoBoton, #refSimSale), body:not(.refSim) #refZoom .mas { display: none !important; }
 body.refSim #vistas > :not(#refBoton, #refMedidas, #refCuadricula, #refEdicion, #refConducir, #refManiobras, #mandoBoton, #refSimSale) { display: none !important; }
 #refSim { border-color: var(--acento, #ffb224); } #refSimSale { color: var(--acento, #ffb224); }
