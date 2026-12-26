@@ -1255,6 +1255,7 @@ export async function iniciaReferencias(v) {
 
   // ---------- Arrastrar en el 3D: primera manera de colocar ----------
   const rayo = new THREE.Raycaster(), ndc = new THREE.Vector2(), planoSuelo = new THREE.Plane(), pto = new THREE.Vector3(); let arr = null;
+  rayo.params.Line.threshold = 0.04 * M; rayo.params.Points.threshold = 0.04 * M;      // las aristas de las piezas se tocan solo si se apunta a ellas: de fábrica vale 1 (más de un metro alrededor de cada pared)
   function apunta(e) { const r = lienzo.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); rayo.setFromCamera(ndc, camara); }
   function enSuelo(y) { planoSuelo.set(V3(0, 1, 0), -y * M); return rayo.ray.intersectPlane(planoSuelo, pto) ? pto.clone().divideScalar(M) : null; }
   // Aro de agarre bajo la figura elegida: enseña que se puede arrastrar; su punto, al arrastrarlo, la gira.
