@@ -1385,9 +1385,13 @@ export async function iniciaReferencias(v) {
   const medios = (sin) => { const ps = []; for (const c of cosas) if (esMuro(c) && !(sin && sin.includes(c))) ps.push([c.x, c.z]); return ps; };      // la mitad de cada pared: para sacar otra en T
   const puntasDe = (o) => { const h = o.opt.ancho / 2, cg = Math.cos(o.giro), sg = Math.sin(o.giro); return [[o.x + h * cg, o.z - h * sg], [o.x - h * cg, o.z + h * sg]]; };
   // Una pared unida por una punta a otra (a su esquina o a su mitad) gira sobre ese punto, como una puerta sobre su bisagra, y se ve el ángulo que forman.
+  // Lo mismo vale para lo demás que se hace a medida (un bulto, una columna, una rampa): si una esquina suya coincide con la punta o la mitad de una pared, o con la esquina de otra pieza, gira sobre ella.
+  const esCajaGiro = (c) => !esMuro(c) && !!c.def.aMedida && c.def.id !== "techo" && c.def.id !== "tejado" && c.def.id !== "suelo_pieza" && !c.def.suelo && c.def.forma !== "cinta" && !c.tumbada;
+  const esquinasDe = (c) => { const b = c.caja, cg = Math.cos(c.giro), sg = Math.sin(c.giro); return [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.max.x, b.max.z], [b.min.x, b.max.z]].map(([lx, lz]) => [c.x + lx * cg + lz * sg, c.z - lx * sg + lz * cg]); };
+  const puntosGiro = (c, propios) => (esMuro(c) ? (propios ? puntasDe(c) : [...puntasDe(c), [c.x, c.z]]) : esCajaGiro(c) ? esquinasDe(c) : []);
   function pivoteDe(o) {
-    if (!o || !esMuro(o)) return null;
-    for (const m of puntasDe(o)) for (const c of cosas) { if (c === o || !esMuro(c) || c.oculta) continue; const ps = puntasDe(c); for (let i = 0; i < 3; i++) { const p = i < 2 ? ps[i] : [c.x, c.z]; if (Math.hypot(p[0] - m[0], p[1] - m[1]) < 0.03) return { x: m[0], z: m[1], con: c, medio: i === 2 }; } }
+    if (!o || !(esMuro(o) || esCajaGiro(o))) return null;
+    for (const m of puntosGiro(o, true)) for (const c of cosas) { if (c === o || c.oculta || c.previa) continue; const ps = puntosGiro(c, false); for (let i = 0; i < ps.length; i++) if (Math.hypot(ps[i][0] - m[0], ps[i][1] - m[1]) < 0.03) return { x: m[0], z: m[1], con: c, medio: esMuro(c) && i === 2 }; }
     return null;
   }
   // El techo se ajusta solo a las paredes que tiene debajo: coge su tamaño (con 15 cm de vuelo), se apoya en lo alto de ellas y,
@@ -1412,13 +1416,13 @@ export async function iniciaReferencias(v) {
   let arcoGiro = null, arcoT = 0, anguloPlano = null;
   function giraSobre(o, P, d) {
     const dx = o.x - P.x, dz = o.z - P.z, co = Math.cos(d), si = Math.sin(d); o.x = P.x + dx * co + dz * si; o.z = P.z - dx * si + dz * co; o.giro += d; situa(o);
-    const lejos = puntasDe(P.con).sort((p, q) => Math.hypot(q[0] - P.x, q[1] - P.z) - Math.hypot(p[0] - P.x, p[1] - P.z))[0], a1 = Math.atan2(o.z - P.z, o.x - P.x);
-    let a2 = Math.atan2(lejos[1] - P.z, lejos[0] - P.x), dif = Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2));
+    const eje = (c) => { let ax = Math.cos(c.giro), az = -Math.sin(c.giro); if ((c.x - P.x) * ax + (c.z - P.z) * az < 0) { ax = -ax; az = -az; } return Math.atan2(az, ax); }, a1 = eje(o);      // hacia dónde se aleja de la unión el lado largo de cada una
+    let a2 = eje(P.con), dif = Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2));
     if (P.medio && Math.abs(dif) > Math.PI / 2) { a2 += Math.PI; dif = Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2)); }      // en una T se da el ángulo con el lado más cercano
     const pts = [V3(P.x, YS + 0.03, P.z)]; for (let i = 0; i <= 24; i++) { const a = a2 + dif * i / 24; pts.push(V3(P.x + 0.7 * Math.cos(a), YS + 0.03, P.z + 0.7 * Math.sin(a))); } pts.push(V3(P.x, YS + 0.03, P.z));
     if (!arcoGiro) { arcoGiro = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffb224, depthTest: false, transparent: true })); arcoGiro.renderOrder = 999; arcoGiro.raycast = () => {}; arcoGiro.frustumCulled = false; raiz.add(arcoGiro); }
     arcoGiro.geometry.setFromPoints(pts); arcoGiro.visible = true; clearTimeout(arcoT); arcoT = setTimeout(() => { arcoGiro.visible = false; anguloPlano = null; pide(); pintaPlano(); }, 2500);
-    const gr = Math.round(Math.abs(dif) * 180 / Math.PI); anguloPlano = { x: P.x, z: P.z, a2, dif, gr, t: performance.now() }; pintaPlano(); pista("Ángulo con la otra pared: " + gr + "°"); pide(); return gr;
+    const gr = Math.round(Math.abs(dif) * 180 / Math.PI); anguloPlano = { x: P.x, z: P.z, a2, dif, gr, t: performance.now() }; pintaPlano(); pista("Ángulo con " + (esMuro(P.con) ? "la otra pared" : P.con.def.nombre.toLowerCase()) + ": " + gr + "°"); pide(); return gr;
   }
   const encaja = (x, z, desde, sin) => {
     if (!iman) return [Math.round(x * 100) / 100, Math.round(z * 100) / 100];
