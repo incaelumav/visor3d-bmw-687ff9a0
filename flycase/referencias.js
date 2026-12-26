@@ -442,6 +442,13 @@ export async function iniciaReferencias(v) {
     return g;
   }
   const FIGURAS = [["caja", "Caja"], ["cuna", "Cuña"], ["tejado", "Triángulo"], ["cilindro", "Cilindro"], ["bola", "Bola"]];
+  // El techo es una sola pieza con tres maneras de ser: plano, a un agua (una cuña) o a dos aguas (un triángulo). El "Tejado" suelto ya no sale en los menús.
+  const TECHOS = [["plano", "Plano"], ["agua", "Un agua"], ["aguas", "Dos aguas"]], esTecho = (c) => c.def.id === "techo" || c.def.id === "tejado", tipoTecho = (o) => o.figura === "tejado" ? "aguas" : o.figura === "cuna" ? "agua" : "plano";
+  function ponTecho(c, k) {
+    const o = c.opt; o.figura = k === "aguas" ? "tejado" : k === "agua" ? "cuna" : "caja";
+    if (k === "plano") { o.alto = 0.15; if (o.textura === "clay_roof_tiles") o.textura = ""; } else { if (o.alto < 0.4) o.alto = k === "agua" ? 0.8 : 1.2; if (!o.textura) { o.textura = "clay_roof_tiles"; o.macizo = true; } }
+    construye(c); situa(c); etiquetaDe(c); pintaPlano();
+  }
   // Texturas libres (Poly Haven, CC0), reducidas a 512 px: [archivo, nombre, metros que cubre una repetición]
   const TEX = [["", "Sin textura", 1], ["red_brick_03", "Ladrillo rojo", 1], ["brick_wall_001", "Ladrillo viejo", 3], ["white_plaster_02", "Enlucido blanco", 1], ["grey_plaster", "Enlucido gris", 1], ["concrete_wall_004", "Hormigón", 2], ["concrete_floor_02", "Suelo de hormigón", 2],
     ["garage_floor", "Suelo de garaje", 1.89], ["floor_tiles_06", "Baldosa", 3], ["asphalt_02", "Asfalto", 3], ["rectangular_paving", "Adoquín", 2], ["wood_floor_deck", "Madera", 1.8], ["clay_roof_tiles", "Teja", 4], ["corrugated_iron", "Chapa ondulada", 1.12], ["wooden_garage_door", "Puerta de garaje", 1.98], ["grass_ground", "Césped", 2.51]];
@@ -1000,7 +1007,7 @@ export async function iniciaReferencias(v) {
     else if (dibuja) panelEd.append(fila("Alto", ...deslizador(0.05, 6, 0.05, dibuja[1], (x) => { dibuja[1] = x; }, (x) => num(x, 2) + " m")));
     if (dibuja) panelEd.append(el("p", { className: "info", textContent: dibuja[2] ? "Arrastra en el plano de esquina a esquina." : "Arrastra en el plano de un extremo al otro." }));
     panelEd.append(fila("Imán", bt(iman ? "Puesto" : "Quitado", () => { iman = !iman; pintaEd(); }, iman)));
-    const ga = fila("Piezas"); for (const [id, tx] of [["columna", "Columna"], ["rampa", "Rampa"], ["mueble", "Bulto"], ["techo", "Techo"], ["tejado", "Tejado"], ["plaza", "Plaza"]]) ga.append(bt(tx, () => { pon(id); })); panelEd.append(ga);
+    const ga = fila("Piezas"); for (const [id, tx] of [["columna", "Columna"], ["rampa", "Rampa"], ["mueble", "Bulto"], ["techo", "Techo"], ["plaza", "Plaza"]]) ga.append(bt(tx, () => { pon(id); })); panelEd.append(ga);
 
     const c = sel.length === 1 ? elegida : null;
     { const gm = fila("Medir"); for (const [k, tx] of MARCAS_MED) gm.append(bt(tx, () => usa({ tipo: "trazo", nombre: "Medida", tz: TZ_MED, estiloM: k }), false)); panelEd.append(gm); }
@@ -1020,7 +1027,7 @@ export async function iniciaReferencias(v) {
         const [r, sal] = deslizador(1, tope, 1, cm, (x) => { c.opt[k] = Math.min(30, Math.max(0.01, x / 100)); construye(c); situa(c); etiquetaDe(c); pintaPlano(); }, (x) => x + " cm", 3000); r.addEventListener("change", () => pintaPanel()); panelEd.append(fila(tx, r, sal)); }
       const o = c.opt, col = el("input", { type: "color", value: o.color || "#ffb224" }), selT = el("select"); col.addEventListener("input", () => { o.color = col.value; o.textura = ""; selT.value = ""; construye(c); situa(c); });
       for (const q of TEX) selT.append(el("option", { value: q[0], textContent: q[1], selected: (o.textura || "") === q[0] })); selT.addEventListener("change", () => { o.textura = selT.value; if (o.textura) o.macizo = true; construye(c); situa(c); pide(3); });
-      const fg = fila("Forma"); for (const [k, tx] of FIGURAS) fg.append(bt(tx, () => { o.figura = k; construye(c); situa(c); pintaPanel(); }, (o.figura || "caja") === k));
+      const fg = fila(esTecho(c) ? "Techo" : "Forma"); if (esTecho(c)) for (const [k, tx] of TECHOS) fg.append(bt(tx, () => { ponTecho(c, k); pintaPanel(); }, tipoTecho(o) === k)); else for (const [k, tx] of FIGURAS) fg.append(bt(tx, () => { o.figura = k; construye(c); situa(c); pintaPanel(); }, (o.figura || "caja") === k));
       panelEd.append(fg, fila("Color", col, bt("Macizo", () => { o.macizo = !o.macizo; construye(c); situa(c); pintaPanel(); }, !!o.macizo)), fila("Textura", selT),
         fila("Del suelo", ...deslizador(0, 600, 5, Math.round(c.y * 100), (x) => { c.y = x / 100; situa(c); }, (x) => x + " cm")),
         fila("Girar", ...deslizador(0, 360, 1, grados360(c.giro), (x) => { giraUna(c, x * Math.PI / 180 - c.giro); pintaPlano(); }, (x) => x + "°")), fila("", bt("Quitar", () => quita(c))));
@@ -1095,7 +1102,7 @@ export async function iniciaReferencias(v) {
       if (c.def.ajustable) panel.append(el("div", { className: "grupo" }, el("span", { textContent: "Estatura" }), ...deslizador(50, 300, 1, Math.round(c.opt.alto * 100), (x) => { c.opt.alto = x / 100; construye(c); etiquetaDe(c); }, (x) => x + " cm")));
       if (c.def.aMedida) {
         const bulto = c.def.forma === "mueble", o = c.opt;
-        if (bulto) { const fg = el("div", { className: "grupo" }, el("span", { textContent: "Forma" })); for (const [k, tx] of FIGURAS) fg.append(bt(tx, () => { o.figura = k; construye(c); pintaPanel(); }, (o.figura || "caja") === k)); panel.append(fg); }
+        if (bulto) { const fg = el("div", { className: "grupo" }, el("span", { textContent: esTecho(c) ? "Techo" : "Forma" })); if (esTecho(c)) for (const [k, tx] of TECHOS) fg.append(bt(tx, () => { ponTecho(c, k); pintaPanel(); }, tipoTecho(o) === k)); else for (const [k, tx] of FIGURAS) fg.append(bt(tx, () => { o.figura = k; construye(c); pintaPanel(); }, (o.figura || "caja") === k)); panel.append(fg); }
         for (const [k, tx] of [["ancho", "Ancho"], ["fondo", "Fondo"], ["alto", "Alto"]]) { const cm = Math.round(o[k] * 100), tope = Math.min(3000, Math.max(200, Math.ceil(cm * 2 / 100) * 100));
           const [r, sal] = deslizador(1, tope, 1, cm, (x) => { o[k] = Math.min(30, Math.max(0.01, x / 100)); construye(c); situa(c); etiquetaDe(c); }, (x) => x + " cm", 3000); r.addEventListener("change", () => pintaPanel()); sal.addEventListener("focusout", () => setTimeout(pintaPanel, 0));
           panel.append(el("div", { className: "grupo" }, el("span", { textContent: tx }), r, sal)); }
@@ -2427,7 +2434,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     return [T("Pared"), T("Habitación"), { t: "Medir", i: "medir", sub: MARCAS_MED.map(([k, tx]) => medir(k, tx)) },
       { t: "Piezas", i: "piezas", sub: [P("columna", "Columna"), P("rampa", "Rampa"), P("mueble", "Bulto"), T("Muro bajo"), T("Bordillo")] },
       { t: "Plazas", i: "plazas", sub: [{ t: "Fila de plazas", i: "fila", sub: ANG_FILA.map(([ang, tx]) => ({ t: tx[0].toUpperCase() + tx.slice(1), i: "fila", h: (p) => usa({ tipo: "fila", nombre: "Fila " + tx, ang }, p) })) }, P("plaza", "Plaza suelta"), P("plaza_paso", "Plaza de dos rayas"), { t: "Línea pintada", i: "linea", h: (p) => usa({ tipo: "trazo", nombre: "Línea pintada", tz: ["Línea pintada", 0.01, "pintura"] }, p) }] },
-      { t: "Techos", i: "techos", sub: [P("techo", "Techo"), P("tejado", "Tejado")] },
+      { t: "Techo", i: "techos", sub: [P("techo", "Plano"), { t: "Un agua", i: "techos", h: (p) => usa({ tipo: "pieza", nombre: "Techo a un agua", id: "techo", techo: "agua" }, p) }, { t: "Dos aguas", i: "techos", h: (p) => usa({ tipo: "pieza", nombre: "Techo a dos aguas", id: "techo", techo: "aguas" }, p) }] },
       T("Suelo"),
       ultimaRul ? { t: "Otra: " + ultimaRul.nombre, i: "repetir", h: (p) => usa(Object.assign({}, ultimaRul), p) } : { t: "Repetir lo último", i: "repetir", apagado: true }];
   }
@@ -2485,7 +2492,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   // -- las herramientas: trazar, pintar una fila de plazas, mover lo que se lleva en el cursor. Siguen puestas hasta Esc o un clic derecho.
   function usa(h, p) {
     ultimaRul = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, id: h.id, ang: h.ang, estiloM: h.estiloM };
-    if (h.tipo === "pieza") { const antes = callado; callado = true; const c = pon(h.id); callado = antes; if (p) { c.x = Math.round(p.x * 20) / 20; c.z = Math.round(p.z * 20) / 20; situa(c); } elige(c, false); empiezaMueve([c], c, true); herr.nombre = h.nombre; pintaHerr(); return; }      // la pieza va con el cursor: un clic la planta, Esc la quita
+    if (h.tipo === "pieza") { const antes = callado; callado = true; const c = pon(h.id); if (h.techo) ponTecho(c, h.techo); callado = antes; if (p) { c.x = Math.round(p.x * 20) / 20; c.z = Math.round(p.z * 20) / 20; situa(c); } elige(c, false); empiezaMueve([c], c, true); herr.nombre = h.nombre; pintaHerr(); return; }      // la pieza va con el cursor: un clic la planta, Esc la quita
     dejaHerr(); herr = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, estiloM: h.estiloM, a: null, b: null, ang: h.ang != null ? h.ang : fila ? fila.ang : 90, lado: 1, ancho: fila ? fila.ancho : 2.5, largo: fila ? fila.largo : 5 };
     if (p) { herr.cur = puntoHerr(p); previa(); }      // desde la ruleta no se planta nada: la muestra va con el cursor y el primer clic izquierdo marca dónde empieza
     pintaHerr();

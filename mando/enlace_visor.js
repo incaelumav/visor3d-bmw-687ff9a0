@@ -143,7 +143,7 @@ export function iniciaMando(v, opciones = {}) {
   const alDia = (m) => { if (!num(m.n)) return true; if (m.n < visto[m.t]) return false; visto[m.t] = m.n; return true; };
   const mandaEstado = () => { if (!canal) return; const f = foto(); ultFirma = firmaDe(f); ultPose = JSON.stringify(f.pose); canal.manda(f); };
   let nCat = -1;
-  const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida, mini: d.real && d.opt && d.opt.archivo ? d.opt.archivo.replace(/\.glb$/, "") : "" })) : []; nCat = l.length; canal.manda({ t: "cat", v: VERSION, l }); };
+  const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.filter((d) => d.id !== "tejado").map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida, mini: d.real && d.opt && d.opt.archivo ? d.opt.archivo.replace(/\.glb$/, "") : "" })) : []; nCat = l.length; canal.manda({ t: "cat", v: VERSION, l }); };
   function recibe(m) {
     if (!m || typeof m.t !== "string") return; recibidos++;
     const r = R();
