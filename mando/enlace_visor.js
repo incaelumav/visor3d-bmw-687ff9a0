@@ -116,10 +116,10 @@ export function iniciaMando(v, opciones = {}) {
       lim: { polMin: r3(mandos.minPolarAngle), polMax: r3(mandos.maxPolarAngle), rMin: r3(mandos.minDistance), rMax: r3(mandos.maxDistance) },
       puede: { refs: r ? 1 : 0, mover: mov ? 1 : 0, maniobras: mov && r.maniobra ? 1 : 0, aparcar: mov && r.aparcamiento ? 1 : 0, cuad: r && r.ponCuadricula ? 1 : 0, medidas: r && r.medidas ? 1 : 0, demo: v.demo && v.demo.arranca ? 1 : 0 },
       man: { hay: hay ? 1 : 0, viva: viva ? 1 : 0, tipo: manTipo, pausa: em.pausa ? 1 : 0, bucle: em.bucle ? 1 : 0, nombre: em.nombre || "" }, mem, cotas: r && r.listaCotas ? r.listaCotas().slice(0, 16) : [], malla: cu, apar: apar ? aparTipo || "si" : "", cuad: pulsado("refCuadricula"), med: pulsado("refMedidas"), demo: enDemo() ? 1 : 0, libre: libre() ? 1 : 0,
-      cond: r && r.conduciendo && r.conduciendo() ? 1 : 0, ver: (r && r.veredicto && r.veredicto()) || null, calc: r && r.calculando && r.calculando() ? 1 : 0, sim: document.body.classList.contains("refSim") ? 1 : 0,
+      cond: r && r.conduciendo && r.conduciendo() ? 1 : 0, bot: botonesVisor(), ver: (r && r.veredicto && r.veredicto()) || null, calc: r && r.calculando && r.calculando() ? 1 : 0, sim: document.body.classList.contains("refSim") ? 1 : 0,
       cosas: l.map(ficha) };
   }
-  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim, f.ver, f.calc, f.sim, f.mem, f.cotas, f.malla, f.cond]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
+  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim, f.ver, f.calc, f.sim, f.mem, f.cotas, f.malla, f.cond, f.bot]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
   const camMsg = () => { const a = esf(); return { t: "cam", az: r3(a.az), pol: r3(a.pol), r: r3(a.r) }; };
 
   // Foto del objeto visto desde arriba (cenital.png, la misma del plano del visor), reducida, para el plano del mando.
@@ -138,12 +138,29 @@ export function iniciaMando(v, opciones = {}) {
 
   // ---------- Órdenes del mando ----------
   let panG = { g: 0, sx: 0, sy: 0 }, padT = 0, turnoMinis = 0;
+  // Los botones del propio visor (fondos, girar solo, más detalle, fotos reales y sus maneras, ver puntos, puntos de interés, ver entero): el mando los enseña
+  // y los pulsa. Solo valen los de estos sitios de la página; el mando manda la clave y aquí se busca el botón de verdad.
+  const BOTONES = [["e", "#escenarios button[data-escenario]"], ["v", "#giro, #detalle, #tapa, #maxima, #fotosBoton, #puntosBoton"], ["f", "#fotosBarra button"], ["h", "#fotoHud button"], ["z", "#zonas button.zona"], ["x", "#volver"]];
+  const claveBot = (g, b, i) => g + ":" + (b.dataset.escenario || b.dataset.modo || b.dataset.salto || b.id || i);
+  function botonesVisor() {
+    const l = [], sim = document.body.classList.contains("refSim");
+    for (const [g, s] of BOTONES) { let i = 0; for (const b of document.querySelectorAll(s)) { const k = claveBot(g, b, i++);
+      if (b.id === "caminar" || b.disabled) continue; if (g !== "z" && g !== "e" && g !== "v" && b.closest("[hidden]")) continue; if (g === "v" && b.hidden) continue; if (sim && (g === "f" || g === "h" || g === "x")) continue;
+      const al = b.getAttribute("aria-label") || "", t = (g === "z" ? al.replace(/^Acercar a /, "") : b.textContent.trim().length < 2 && al ? al : b.textContent.trim()).slice(0, 40); if (!t) continue;
+      l.push({ k, g, t, on: b.getAttribute("aria-pressed") === "true" ? 1 : 0 }); if (l.length >= 100) return l; } }
+    return l;
+  }
+  function pulsaBot(k) {
+    for (const [g, s] of BOTONES) { let i = 0; for (const b of document.querySelectorAll(s)) if (claveBot(g, b, i++) === k) { if (b.disabled || b.id === "caminar") return; const r = R();
+      if (g !== "e" && document.body.classList.contains("refSim") && r && r.simulacion) r.simulacion(false);      // lo de ver (fotos, puntos, girar solo…) va fuera de Simulación: se sale primero
+      b.click(); return; } }
+  }
   let canal = null, sala = "", ultFirma = "", ultCam = "", ultPose = "", camDelMando = 0, recibidos = 0;
   const visto = { cam: 0, mueve: 0, coche: 0 };                      // número del último mensaje atendido de cada clase: uno atrasado no pisa a uno nuevo
   const alDia = (m) => { if (!num(m.n)) return true; if (m.n < visto[m.t]) return false; visto[m.t] = m.n; return true; };
   const mandaEstado = () => { if (!canal) return; const f = foto(); ultFirma = firmaDe(f); ultPose = JSON.stringify(f.pose); canal.manda(f); };
   let nCat = -1;
-  const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.filter((d) => d.id !== "tejado").map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida, mini: d.real && d.opt && d.opt.archivo ? d.opt.archivo.replace(/\.glb$/, "") : "" })) : []; nCat = l.length; canal.manda({ t: "cat", v: VERSION, l }); };
+  const mandaCat = () => { const r = R(), l = r && r.CATALOGO ? r.CATALOGO.filter((d) => d.id !== "tejado").map((d) => ({ id: d.id, cat: d.cat, nombre: d.nombre, medida: d.medida, mini: d.real && d.opt && d.opt.archivo ? d.opt.archivo.replace(/\.glb$/, "") : "" })) : []; nCat = r && r.CATALOGO ? r.CATALOGO.length : 0; canal.manda({ t: "cat", v: VERSION, l }); };
   function recibe(m) {
     if (!m || typeof m.t !== "string") return; recibidos++;
     const r = R();
@@ -201,6 +218,7 @@ export function iniciaMando(v, opciones = {}) {
       (function tanda() { if (turno !== turnoMinis || !canal || !canal.enlazado()) return; const l = []; for (; i < ids.length && l.length < 6; i++) { const u = r.miniaturaDe(ids[i]); if (u && u.length < 60000) l.push([ids[i], u]); } if (l.length) canal.manda({ t: "minis", l }); if (i < ids.length) setTimeout(tanda, 90); })();
       return;
     }
+    if (m.t === "boton") { if (typeof m.k === "string" && m.k.length < 60) pulsaBot(m.k); setTimeout(mandaEstado, 60); setTimeout(mandaEstado, 700); return; }
     if (m.t === "conduce") { if (puedeMover() && r.conduce) r.conduce(!!m.si); padT = 0; mandaEstado(); return; }      // conducir el coche desde el mando
     if (m.t === "pad") { const d = r.conduciendo && r.conduciendo(); if (d && d.pad) { d.pad.gas = m.gas ? 1 : 0; d.pad.atras = m.atras ? 1 : 0; d.pad.izq = m.izq ? 1 : 0; d.pad.der = m.der ? 1 : 0; padT = performance.now(); } return; }
     if (m.t === "rebob") { const d = r.conduciendo && r.conduciendo(); if (d) { d.rebob = !!m.si; padT = performance.now(); } return; }
@@ -240,7 +258,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=8";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=10";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {
