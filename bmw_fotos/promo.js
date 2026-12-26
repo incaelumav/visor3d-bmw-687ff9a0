@@ -79,7 +79,7 @@ export function iniciaPromo(v, api) {
   const aSuelo = (x, z, seg) => raton(...pant(x, z), seg);
   const dbg = []; const ruleta = async (x, z, seg = 0.6) => { await aSuelo(x, z, seg); onda(); dice("clic derecho"); const antes = [R().seleccion().length, R().cosas.length, !!R().herramienta()]; R().abreRuleta(cx, cy, false); dbg.push([x, z, Math.round(cx), Math.round(cy), R().ruleta() && R().ruleta().titulo, ...antes]); await espera(0.55); return !!R().ruleta(); };
   const ruletaEn = async (px, py, seg = 0.6) => { await raton(px, py, seg); onda(); dice("clic derecho"); R().abreRuleta(cx, cy, false); await espera(0.55); return !!R().ruleta(); };
-  const sector = async (i, pausa = 0.28) => { const rl = R().ruleta(); if (!rl) return; const a = -Math.PI / 2 + i * Math.PI / 4; await raton(rl.x + 102 * Math.cos(a), rl.y + 102 * Math.sin(a), 0.36); await espera(pausa); onda(); ev("pointerdown"); ev("pointerup", { buttons: 0 }); await espera(0.22); };
+  const sector = async (i, pausa = 0.28) => { const rl = R().ruleta(); if (!rl) return; const a = -Math.PI / 2 + i * Math.PI / 4; const antes = rl.items; await raton(rl.x + 102 * Math.cos(a), rl.y + 102 * Math.sin(a), 0.36); await espera(pausa); if (R().ruleta() === rl && rl.items === antes) { onda(); ev("pointerdown"); ev("pointerup", { buttons: 0 }); } await espera(0.22); };      // con el ratón basta llegar al rótulo: solo se pulsa si no se ha elegido ya
   const esc = () => { for (let i = 0; i < 2; i++) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); };
   const tecla = (k, baja) => window.dispatchEvent(new KeyboardEvent(baja ? "keydown" : "keyup", { key: k, bubbles: true, cancelable: true }));
   const botonCon = (raiz, texto) => [...(raiz || document).querySelectorAll("button")].find((b) => b.textContent.trim() === texto && b.offsetParent);
@@ -127,7 +127,7 @@ export function iniciaPromo(v, api) {
   const bolaGrande = (si) => document.getElementById("refBola").classList.toggle("promoBola", si);
   const arrastraVista = (dx, dy, seg) => new Promise((ok) => { const x0 = cx, y0 = cy, t0 = performance.now(); let ua = 0; camara.updateMatrixWorld(); const e = camara.matrixWorld.elements, n = Math.hypot(e[0], e[2]) || 1, rx = e[0] / n, rz = e[2] / n, k = camara.position.distanceTo(mandos.target) * 2 * Math.tan(camara.fov * Math.PI / 360) / innerHeight;
     (function paso() { const u = Math.min(1, (performance.now() - t0) / (seg * 1000)), s = u * u * (3 - 2 * u), ds = s - ua; ua = s; cx = x0 + dx * s; cy = y0 + dy * s; ponCur(); R().desplazaVista((-rx * dx + rz * dy * 1.6) * ds * k, (-rz * dx - rx * dy * 1.6) * ds * k); if (u >= 1) ok(); else requestAnimationFrame(paso); })(); });      // con la mano puesta, arrastrar desplaza: el suelo sigue al cursor
-  const sobreSector = async (i, pausa = 0.45) => { const rl = R().ruleta(); if (!rl) return; const a = -Math.PI / 2 + i * Math.PI / 4; await raton(rl.x + 102 * Math.cos(a), rl.y + 102 * Math.sin(a), 0.3); await espera(pausa); };
+  const sobreSector = async (i, pausa = 0.45) => { const rl = R().ruleta(); if (!rl) return; const a = -Math.PI / 2 + i * Math.PI / 4; await raton(rl.x + 58 * Math.cos(a), rl.y + 58 * Math.sin(a), 0.3); await espera(pausa); };      // a media distancia: se ilumina el sector sin llegar a elegirlo
   const soloCosas = () => { const r = R(); esc(); while (r.cosas.length) r.quita(r.cosas[0]); r.elige(null); };
 
   // ---------- las tomas ----------
@@ -191,7 +191,7 @@ export function iniciaPromo(v, api) {
     corte(); escenario("estudio"); rot(); curEl.hidden = true; await d.mira(-55, 26, 2.1, 0.8, undefined, [0, 0]); await espera(1.0);
   });
   toma("simulacion", async () => {
-    marca("simulacion", 1); const v = voz("simulacion"); await espera(1.3); await pulsa(document.getElementById("refSim"), 1.0, 0.6); rot("Simulación", "¿Me cabe?", "Medidas, referencias de tamaño y un editor para montar tu garaje, tu calle o tu aparcamiento.");
+    marca("simulacion", 1); const v = voz("simulacion"); await espera(1.3); await pulsa(document.getElementById("refSim"), 1.0, 0.6); rot("Simulación", "¿Se adapta a tu espacio?", "Medidas, referencias de tamaño y un editor para montar tu garaje, tu calle o tu aparcamiento.");
     const o = d.orbita(-35, 6.5); for (const id of ["refConducir", "mandoBoton", "refBoton", "refMedidas", "refCuadricula", "refEdicion", "refManiobras"]) { await va(document.getElementById(id), 0.4); await espera(0.32); } sobre(null); await o; await v;
   });
   toma("medidas", async () => {
@@ -258,11 +258,11 @@ export function iniciaPromo(v, api) {
   toma("editor", async () => {
     const r = R(); ancha(); await d.mira(90, 52, 4.4, 0.8, 0.2, [-1.2, -5.0]); await espera(1.0);
     marca("editor", 1.2); const v = voz("editor"); rot("El editor", "Clic derecho, y a construir", "La ruleta sale donde está el cursor: pared, habitación, bordillo, piezas, plazas, techos, suelo."); await espera(1.4);
-    await ruleta(-3.5, -9.5, 0.9); for (const i of [1, 3, 4, 6]) await sobreSector(i, 0.4); await sector(0, 0.4); await aSuelo(6.5, -9.5, 1.3); await clic();
-    await clic(); await aSuelo(6.5, -3.5, 1.0); await clic(); esc(); r.elige(null); await espera(0.3);      // suelta la pared: elegida, su aro se llevaría el clic siguiente
-    await ruleta(-3, -8.8, 0.6); await sector(1); await aSuelo(1, -4.6, 1.1); await clic(); esc(); r.elige(null);
-    await ruleta(1.8, -8.8, 0.5); await sector(6); await aSuelo(6, -4, 1.0); await clic(); esc(); r.elige(null); await espera(0.3);
-    await ruleta(3.9, -6.4, 0.5); await sector(3); await sector(0); await espera(0.4); await v;
+    await ruleta(-3.5, -9.5, 0.9); for (const i of [1, 3, 4, 6]) await sobreSector(i, 0.4); await sector(0, 0.4); await aSuelo(-3.5, -9.5, 0.5); await clic(); await aSuelo(6.5, -9.5, 1.2); await clic(); r.elige(null);      // la pared va con el cursor: clic donde empieza, clic donde acaba
+    { const q = pant(5.6, -9.5, 1.2); await ruletaEn(q[0], q[1], 0.5); await sector(7, 0.3); await aSuelo(6.5, -3.5, 1.0); await clic(); esc(); r.elige(null); await espera(0.3); }      // de la esquina de una pared sale la siguiente
+    await ruleta(-3, -8.8, 0.6); await sector(1); await aSuelo(-3, -8.8, 0.4); await clic(); await aSuelo(1, -4.6, 1.1); await clic(); esc(); r.elige(null);
+    await ruleta(1.8, -8.8, 0.5); await sector(6); await aSuelo(1.8, -8.8, 0.4); await clic(); await aSuelo(6, -4, 1.0); await clic(); esc(); r.elige(null); await espera(0.3);
+    await ruleta(3.9, -6.4, 0.5); await sector(3); await sector(0); await aSuelo(3.9, -6.4, 0.5); await clic(); await espera(0.4); await v;
   });
   toma("editor2", async () => {
     const r = R(); let col = r.cosas.find((c) => c.def.id === "columna"); if (!col) { ancha(); await d.mira(90, 52, 4.4, 0.8, 0.2, [-1.2, -5.0]); col = pone("columna", 3.9, -6.4, 0); r.elige(null); await espera(0.6); }
@@ -274,7 +274,7 @@ export function iniciaPromo(v, api) {
   toma("plazas", async () => {
     const r = R(); ancha(); await d.mira(90, 54, 5.6, 0.8, 0.2, [-5, -10]); for (const id of ["glb_megane2", "glb_fiat500", "glb_tesla3", "glb_qashqai", "glb_transit"]) { const c = pone(id, 40, 40, 0); await espera(0.5); r.quita(c); } await espera(1.5);      // se cargan los modelos antes
     rotEl.classList.add("alta"); marca("plazas", 1); const v = voz("plazas"); rot("El editor", "Un aparcamiento, arrastrando una línea", "Va contando las plazas mientras arrastras.");
-    await ruleta(10, -4, 0.8); await sector(4, 0.35); await sector(0, 0.35); await aSuelo(-10, -4, 1.6); await espera(0.4);
+    await ruleta(10, -4, 0.8); await sector(4, 0.35); await sector(0, 0.35); await aSuelo(10, -4, 0.5); await clic(); await aSuelo(-10, -4, 1.6); await espera(0.4);
     rotInfo("En batería, en espiga o en línea: la rueda del ratón cambia el ángulo."); const rueda = (dy) => lienzo.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy, clientX: cx, clientY: cy }));
     rueda(100); mueve(); await espera(0.8); rueda(100); mueve(); await espera(0.8); rueda(-100); rueda(-100); mueve(); await espera(0.6); await clic(); esc(); await espera(0.3);
     await pulsaBoton(botonCon(document.getElementById("refFila"), "Otra enfrente"), 0.7); rotInfo("Otra fila enfrente, con su pasillo, de un clic."); await espera(0.8); curEl.hidden = true;
@@ -293,7 +293,7 @@ export function iniciaPromo(v, api) {
     marca("tar_calc", 1); voz("calculo"); tarjeta("El cálculo", "¿Entra en tu garaje?", "Con lo que has montado, calcula la mejor maniobra. Y si roza, no la da por buena."); await espera(2.2); tarjetaFuera(); await espera(0.4);
     rot("Cálculo", "¿Entra? Un botón y lo calcula", "Puerta de 2,60 m, garaje de 3,10 × 5,20 m y una calle de 6 m."); await d.orbita(-14, 2.5);
     await calcula("calc_ruta", 2, "calculo2");
-    corte(); r.quitaManiobra(); r.memorias().length = 0; pone("mujer", 3.3, 0.35, 0); pone("hombre", 6.6, -1.7, 0); pone("perro_labrador", 5.2, -2.6, 0); r.elige(null); await d.mira(-72, 56, 3.3, 0.4, 0.2, [3.6, 1.2]); await espera(0.8);
+    corte(); r.quitaManiobra(); r.memorias().length = 0; pone("mujer", 9.0, -1.6, 0); pone("hombre", 7.4, 0.9, 0); pone("perro_labrador", 4.6, -3.2, 0); r.elige(null); await d.mira(-72, 56, 3.3, 0.4, 0.2, [3.6, 1.2]); await espera(0.8);
     marca("peatones_pide", 1); voz("peatones"); rot("Cálculo", "Personas, columnas, coches: todo cuenta", "Dos peatones y un perro en medio de la maniobra."); await espera(1.0);
     await calcula("peatones_ruta", 4);
     corte(); r.quitaManiobra(); r.memorias().length = 0; for (const c of r.cosas.filter((c) => ["mujer", "hombre", "perro_labrador"].includes(c.def.id))) r.quita(c); garaje(1.85); await d.mira(-80, 50, 2.6, 0.6, 0.2, [4.2, 1.4]); await espera(0.8);

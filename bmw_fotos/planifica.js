@@ -12,7 +12,8 @@
 //  - Al final, atajos de Reeds-Shepp entre puntos del camino y fusión de tramos.
 //
 // Además de lo pedido, el resultado trae: coste, meta (eje trasero alcanzado), exacto, agotada, inverso y
-// margenUsado. Parámetros opcionales de ajuste: pacienciaMs, celda, nRumbos, paso, umbralFino, modo
+// margenUsado, atrasSeguido, adelante y atras (metros). Parámetros opcionales de ajuste: atrasMax y pesoAtrasLargo (tope
+// blando a la marcha atrás seguida), pacienciaMs, celda, nRumbos, paso, umbralFino, modo
 // ("directo" | "inverso"), unNivel, unaPasada, soloExacto.
 
 const PI = Math.PI, DOSPI = 2 * PI, MEDIOPI = PI / 2;
@@ -416,6 +417,11 @@ export function planifica(p) {
   const margenPedido = p.margen ?? 0.10;
   const tolPos = p.tolPos ?? 0.10, tolAng = p.tolAng ?? 0.05;
   const wR = p.pesoMarchaAtras ?? 1.3, wC = p.pesoCambio ?? 6;
+  // Marcha atrás seguida: hasta atrasMax metros pesa wR por metro; lo que pase de ahí, pesoAtrasLargo (nadie recorre
+  // medio aparcamiento marcha atrás: los tramos largos se hacen hacia delante). Sin atrasMax no hay tope.
+  const aMax = p.atrasMax ?? Infinity, wL = Math.max(wR, p.pesoAtrasLargo ?? wR), hayTope = aMax < Infinity && wL > wR, wExtra = wL - wR;
+  const extraAtras = (antes, largo) => { const a = antes + largo; return wExtra * ((a > aMax ? a - aMax : 0) - (antes > aMax ? antes - aMax : 0)); };
+  const atrasSeguido = (tr) => { let m = 0, run = 0; for (const t of tr) { if (t.marcha < 0) { run += t.largo; if (run > m) m = run; } else run = 0; } return m; };
   const tiempoMs = p.tiempoMs ?? 4000;
   const pacienciaMs = p.pacienciaMs ?? Math.max(250, 0.2 * tiempoMs);  // sin mejorar tanto tiempo: se da por bueno
   const SESGO = 0.5;       // penaliza acabar "dentro de tolerancia" frente a acabar exacto
@@ -632,9 +638,10 @@ export function planifica(p) {
   }
   // coste de un camino con los pesos pedidos
   function coste(tr, marchaPrev) {
-    let c = 0, g = marchaPrev || 0;
+    let c = 0, g = marchaPrev || 0, run = 0;
     for (const t of tr) {
-      c += t.largo * (t.marcha > 0 ? 1 : wR);
+      if (t.marcha > 0) { c += t.largo; run = 0; }
+      else { c += t.largo * wR; if (hayTope) { c += extraAtras(run, t.largo); run += t.largo; } }
       if (g !== 0 && t.marcha !== g) c += wC;
       g = t.marcha;
     }
@@ -781,6 +788,7 @@ export function planifica(p) {
     function busca(inverso, fuerte, cota, tSin) {
       const raices = inverso ? raicesMeta : [{ x: ini.x, y: ini.y, th: ini.th, g0: 0, exacto: true, meta: 0 }], dianas = inverso ? [ini] : metas;
       const wPos = inverso ? wR : 1, wNeg = inverso ? 1 : wR;   // peso por metro según la marcha de búsqueda
+      const dRev = inverso ? 1 : -1;                              // marcha de búsqueda que en el camino real es marcha atrás
       const d2D = dijkstra2D(dianas);
       const out = { sol: null, nodos: 0, agotada: false, sinTiempo: false, directo: false };
       if (!raices.some(q => d2D[celdaDe(q.x, q.y)] < Infinity)) { out.agotada = true; return out; }   // ni un punto podría llegar
@@ -854,11 +862,12 @@ export function planifica(p) {
       let cap = 1 << 16, nNodos = 0;
       let NX = new Float64Array(cap), NY = new Float64Array(cap), NT = new Float64Array(cap), NG = new Float64Array(cap), NL = new Float64Array(cap);
       let NP = new Int32Array(cap), NM = new Int8Array(cap), NK = new Int8Array(cap), NC = new Int32Array(cap);
+      let NR = new Float32Array(cap);   // metros de marcha atrás seguidos que lleva el nodo (0 si va hacia delante)
       function crece() {
         cap *= 2;
         const f = (A, T) => { const B = new T(cap); B.set(A); return B; };
         NX = f(NX, Float64Array); NY = f(NY, Float64Array); NT = f(NT, Float64Array); NG = f(NG, Float64Array); NL = f(NL, Float64Array);
-        NP = f(NP, Int32Array); NM = f(NM, Int8Array); NK = f(NK, Int8Array); NC = f(NC, Int32Array);
+        NP = f(NP, Int32Array); NM = f(NM, Int8Array); NK = f(NK, Int8Array); NC = f(NC, Int32Array); NR = f(NR, Float32Array);
       }
       const abierta = new Monticulo(1 << 14);
       let mejor = cota, sol = null, tMejora = ahora(), nodos = 0;
@@ -874,12 +883,13 @@ export function planifica(p) {
           const ms = dianas[q], lista = rsEntre(x, y, th, ms.x, ms.y, ms.th);
           for (let i = 0; i < lista.length; i++) {
             const l = lista[i].l;
-            let c = 0, gg = marcha;
+            let c = 0, gg = marcha, run = hayTope && marcha === dRev ? NR[id] : 0;
             for (let j = 0; j < l.length; j++) {
               const v = l[j], largo = Math.abs(v) * R;
               if (largo < 1e-7) continue;
               const d = v > 0 ? 1 : -1;
               c += largo * (d > 0 ? wPos : wNeg);
+              if (hayTope) { if (d === dRev) { c += extraAtras(run, largo); run += largo; } else run = 0; }
               if (gg !== 0 && d !== gg) c += wC;
               gg = d;
             }
@@ -907,7 +917,7 @@ export function planifica(p) {
         NP[id] = -1; NC[id] = -1; NG[id] = Infinity;
         if (d2D[c2] === Infinity) continue;
         let th = q.th; if (th < 0) th += DOSPI;
-        NX[id] = q.x; NY[id] = q.y; NT[id] = th; NG[id] = q.g0; NL[id] = 0; NM[id] = 0; NK[id] = 2;
+        NX[id] = q.x; NY[id] = q.y; NT[id] = th; NG[id] = q.g0; NL[id] = 0; NM[id] = 0; NK[id] = 2; NR[id] = 0;
         abierta.push(q.g0 + heur(q.x, q.y, th, c2, 0), id);
         intentaRS(id);
       }
@@ -943,6 +953,7 @@ export function planifica(p) {
           const pr = prims[ip], d = pr.d, k = pr.k, ds = pr.ds, nSub = pr.nSub;
           const w = d > 0 ? wPos : wNeg;
           const cambio = marcha !== 0 && d !== marcha;
+          const atras = hayTope && d === dRev, run0 = atras && marcha === d ? NR[id] : 0;
           let gBase = g + (cambio ? wC : 0);
           if (marcha !== 0) { const dk = pr.ik - ik0; gBase += PEN_GIRO * (dk < 0 ? -dk : dk); }
           if (gBase >= mejor) continue;
@@ -969,12 +980,12 @@ export function planifica(p) {
             }
           }
           if (jTol > 0) {
-            const largo = ds * jTol, cT = g + largo * w + (cambio ? wC : 0) + SESGO;
+            const largo = ds * jTol, cT = g + largo * w + (cambio ? wC : 0) + SESGO + (atras ? extraAtras(run0, largo) : 0);
             if (cT < mejor - 1e-6) { mejor = cT; sol = { id, cola: [{ marcha: d, curv: k, largo }], diana: qTol, exacto: false }; tMejora = ahora(); }
           }
           if (jLibre === 0) continue;
           // si el paso choca a medias, se guarda el punto hasta donde llega ("hasta el tope")
-          const largo = ds * jLibre, gN = gBase + largo * w;
+          const largo = ds * jLibre, gN = gBase + largo * w + (atras ? extraAtras(run0, largo) : 0);
           if (gN >= mejor) continue;
           let th = th0 + d * k * largo; if (th < 0) th += DOSPI; else if (th >= DOSPI) th -= DOSPI;
           let ix = ((x - minX) * invCelda) | 0, iy = ((y - minY) * invCelda) | 0;
@@ -992,7 +1003,7 @@ export function planifica(p) {
           if (codN !== -1) kArr[kOff] = gN;
           if (nNodos === cap) crece();
           const nid = nNodos++;
-          NX[nid] = x; NY[nid] = y; NT[nid] = th; NG[nid] = gN; NL[nid] = largo; NP[nid] = id; NM[nid] = d; NK[nid] = pr.ik; NC[nid] = codN;
+          NX[nid] = x; NY[nid] = y; NT[nid] = th; NG[nid] = gN; NL[nid] = largo; NP[nid] = id; NM[nid] = d; NK[nid] = pr.ik; NC[nid] = codN; NR[nid] = atras ? run0 + largo : 0;
           abierta.push(gN + hN, nid);
         }
       }
@@ -1013,6 +1024,7 @@ export function planifica(p) {
         const q = raices[raiz];
         out.sol = { tramos: fusiona(tr), exacto: q.exacto, meta: metas[q.meta] };
       } else out.sol = { tramos: fusiona(tr), exacto: sol.exacto, meta: metas[sol.diana] };
+      if (hayTope && out.directo && atrasSeguido(out.sol.tramos) > aMax) out.directo = false;   // la curva directa recula de más: se sigue buscando
       return out;
     }
 
@@ -1165,6 +1177,8 @@ export function planifica(p) {
   res.tramos = tramos; res.puntos = puntos; res.maniobras = maniobras; res.largo = largo; res.holguraMin = hMin;
   // extras
   res.coste = coste(tramos);          // con los pesos pedidos
+  res.atrasSeguido = atrasSeguido(tramos);   // el tramo de marcha atrás más largo, en metros
+  { let ad = 0, at = 0; for (const t of tramos) { if (t.marcha > 0) ad += t.largo; else at += t.largo; } res.adelante = ad; res.atras = at; }
   res.meta = { x: meta.x, y: meta.y, th: meta.th };   // pose del eje trasero a la que se ha llegado
   res.exacto = exacto;                // false: el final queda dentro de la tolerancia, no clavado
   res.agotada = agotada;              // true: la última pasada terminó entera (no hay nada mejor a esa resolución)

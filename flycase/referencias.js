@@ -1284,10 +1284,10 @@ export async function iniciaReferencias(v) {
     const c = conTiradores(); tiradores.visible = !!c; if (!c) return;
     const cg = Math.cos(c.giro), sg = Math.sin(c.giro), h = c.caja.max.y, P = (lx, y, lz) => V3(c.x + lx * cg + lz * sg, c.y + y + YS, c.z - lx * sg + lz * cg);
     const ps = [P(c.caja.max.x, h / 2, 0), P(0, h / 2, c.caja.max.z), P(0, h, 0)];
-    ps.forEach((p, i) => { const m = tiradores.children[i]; m.position.copy(p); m.scale.setScalar(Math.max(0.012, camara.position.distanceTo(p.clone().multiplyScalar(M)) / M * 0.011)); });
+    ps.forEach((p, i) => { const m = tiradores.children[i]; m.position.copy(p); m.scale.setScalar(Math.max(0.008, camara.position.distanceTo(p.clone().multiplyScalar(M)) / M * 0.0072)); });      // bolas pequeñas: no se cogen sin querer
   }
   function tiradorEn(e) {                                           // ¿cae el puntero sobre un tirador? (por cercanía en pantalla)
-    if (!tiradores.visible) return -1; const r = lienzo.getBoundingClientRect(), cerca = e.pointerType === "touch" ? 26 : 13; let m = -1, dm = cerca;
+    if (!tiradores.visible) return -1; const r = lienzo.getBoundingClientRect(), cerca = e.pointerType === "touch" ? 18 : 8; let m = -1, dm = cerca;
     tiradores.children.forEach((t2, i) => { const p = t2.getWorldPosition(new THREE.Vector3()).project(camara), d = Math.hypot((p.x + 1) / 2 * r.width + r.left - e.clientX, (1 - p.y) / 2 * r.height + r.top - e.clientY); if (p.z < 1 && d < dm) { dm = d; m = i; } });
     return m;
   }
@@ -1392,6 +1392,9 @@ export async function iniciaReferencias(v) {
     const g = el("div", { className: "grupo" }); for (const n of noms) g.append(bt(n, () => { if (cotasOcultas.has(n)) cotasOcultas.delete(n); else cotasOcultas.add(n); rehaceCotas(); }, !cotasOcultas.has(n)));
     if (cotasOcultas.size) g.append(bt("Mostrar todas", () => { cotasOcultas.clear(); rehaceCotas(); })); d.append(g); listaCotas.append(d);
   }
+  window.addEventListener("contextmenu", (e) => {                   // el menú del navegador (atrás, recargar, imprimir…) no sale sobre la escena, el plano ni la ruleta: ahí el clic derecho es del visor
+    const o = e.target; if (o === lienzo || (o && o.tagName === "CANVAS") || (o && o.closest && o.closest("#refRuleta, #refHerr, #refTrazoEtq")) || document.getElementById("refRuleta").hidden === false) e.preventDefault();
+  }, true);
   window.addEventListener("contextmenu", (e) => {                   // clic derecho sobre el rótulo de una cota: se apaga
     if (!conMedidas) return; for (const c of cotas) { if (c.oculta || c.e.hidden) continue; const r = c.e.getBoundingClientRect(); if (e.clientX >= r.left - 4 && e.clientX <= r.right + 4 && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4) { e.preventDefault(); e.stopPropagation(); apagaCota(c); return; } }
   }, true);
@@ -1636,7 +1639,7 @@ export async function iniciaReferencias(v) {
   try { memorias = JSON.parse(localStorage.getItem(CLAVE_MEM) || "[]").filter((m) => m && Array.isArray(m.pts) && m.pts.length > 1); for (const m of memorias) m.ve = false; cuentaMem = memorias.reduce((a, m) => Math.max(a, m.n || 0), 0); } catch (err) { memorias = []; }
   function guardaMems() { try { localStorage.setItem(CLAVE_MEM, JSON.stringify(memorias)); } catch (err) { /* sin sitio en el navegador */ } }
   function pintaRastros() { for (const g of dibujos.values()) quitaRastro(g); dibujos.clear(); for (const m of memorias) if (m.ve) { const g = haceRastro(m.pts, m.color); rastros.add(g); dibujos.set(m.n, g); } pide(); }
-  const datosDe = (r) => (r.maniobras || 0) + (r.maniobras === 1 ? " maniobra" : " maniobras") + " · " + num(r.largo || 0, 1) + " m" + (r.toques ? " · " + r.toques + (r.toques === 1 ? " toque" : " toques") : "");
+  const datosDe = (r) => (r.maniobras || 0) + (r.maniobras === 1 ? " maniobra" : " maniobras") + " · " + num(r.largo || 0, 1) + " m" + (r.tiempo ? " · unos " + r.tiempo + " s" : "") + (r.toques ? " · " + r.toques + (r.toques === 1 ? " toque" : " toques") : "");
   function anotaMem(pts, extra) {
     const n = ++cuentaMem, m = Object.assign({ n, nombre: "Maniobra " + n, color: COL_MEM[(n - 1) % COL_MEM.length], ve: true, pts: pts.map((p) => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000, Math.round(p[2] * 1e4) / 1e4, p[3] || 0]) }, extra);
     memorias.push(m); guardaMems(); pintaRastros(); pintaBotonesMan(); return m;
@@ -1645,16 +1648,25 @@ export async function iniciaReferencias(v) {
   // ---------- Conducir: flechas o W A S D, visto desde detrás, dejando rastro; lo que hay en la escena no se atraviesa ----------
   const CAMS = [["detras", "detrás"], ["arriba", "desde arriba"], ["libre", "libre"]]; let camCond = "detras", distCond = 7.5; const ptoCam = new THREE.Vector3();
   const hud = el("div", { id: "refHud", hidden: true }), pads = el("div", { id: "refPads", hidden: true }), hudTx = el("span", { className: "dato" }); document.body.append(hud, pads);
-  const botonCam = Object.assign(bt("", () => { if (!drv) return; drv.cam = CAMS[(CAMS.findIndex((c) => c[0] === drv.cam) + 1) % CAMS.length][0]; ponCamCond(); pintaHud(true); }), { title: "Cambia desde dónde se ve: detrás del coche, desde arriba o libre" });
-  hud.append(el("b", { textContent: "Conduciendo" }), hudTx, botonCam, Object.assign(bt("Guardar", () => guardaManiobra()), { title: "Guarda esta maniobra con su rastro y empieza otra desde aquí" }),
+  const botonCam = Object.assign(bt("", () => { if (!drv) return; if (drv.cam === "detras" && drv.mano) drv.mano = false; else { drv.cam = CAMS[(CAMS.findIndex((c) => c[0] === drv.cam) + 1) % CAMS.length][0]; drv.mano = false; } ponCamCond(); pintaHud(true); }), { title: "Cambia desde dónde se ve: detrás del coche, desde arriba o libre. Arrastrando sobre la escena la giras a tu gusto sin dejar de conducir; este botón (o la tecla C) la devuelve detrás" });
+  const botonReb = Object.assign(bt("↶ Rebobinar", () => {}), { title: "Mantenlo pulsado (o la tecla R): el coche desanda lo grabado. Sirve para volver a antes de un toque y seguir desde ahí, sin que el vaivén cuente" }); botonReb.style.touchAction = "none";
+  botonReb.addEventListener("pointerdown", (e) => { e.preventDefault(); if (drv) drv.rebob = true; }); for (const n of ["pointerup", "pointercancel", "pointerleave"]) botonReb.addEventListener(n, () => { if (drv) drv.rebob = false; });
+  function recuenta(r) {                                              // tras rebobinar: metros, cambios de marcha y toques de lo que queda grabado
+    const antes = r.largo; let largo = 0, cambios = 0, g = 0; for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; largo += Math.hypot(b[0] - a[0], b[1] - a[1]); if (b[3]) { if (g && b[3] !== g) cambios++; g = b[3]; } }
+    r.largo = largo; r.cambios = cambios; r.marcha = g; if (antes > 0.01) r.seg *= largo / antes; r.tq = (r.tq || []).filter((q) => q[0] <= largo + 1e-6); r.toques = r.tq.length; r.con = [...new Set(r.tq.flatMap((q) => q[1]))];
+  }
+  hud.append(el("b", { textContent: "Conduciendo" }), hudTx, botonCam, botonReb, Object.assign(bt("Guardar", () => guardaManiobra()), { title: "Guarda esta maniobra con su rastro y empieza otra desde aquí" }),
     Object.assign(bt("Empezar aquí", () => { if (drv) { nuevaGrabacion(); pista("La maniobra empieza a contar desde aquí"); } }), { title: "Borra el rastro de ahora: la maniobra empieza donde está el coche" }), Object.assign(bt("Salir", () => conduce(false)), { className: "quita", title: "Dejar de conducir (Esc). El coche se queda donde está" }));
   { const pad = (tx, pone, tit) => { const b = el("button", { type: "button", textContent: tx, title: tit }); b.style.touchAction = "none"; const fin = () => { if (drv) pone(0); b.classList.remove("on"); };
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (drv) pone(1); b.classList.add("on"); try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } }); b.addEventListener("pointerup", fin); b.addEventListener("pointercancel", fin); b.addEventListener("contextmenu", (e) => e.preventDefault()); return b; };
     pads.append(el("div", {}, pad("◀", (s) => { drv.pad.izq = s; }, "Volante a la izquierda"), pad("▶", (s) => { drv.pad.der = s; }, "Volante a la derecha")), el("div", {}, pad("▼", (s) => { drv.pad.atras = s; }, "Marcha atrás"), pad("▲", (s) => { drv.pad.gas = s; }, "Avanzar"))); }
   const botonCond = Object.assign(document.createElement("button"), { type: "button", id: "refConducir", textContent: "Conducir", title: "Llevar el coche con el teclado (flechas o W A S D), visto desde detrás" }); botonCond.setAttribute("aria-pressed", "false"); botonCond.addEventListener("click", () => conduce(!drv));
   if (puedeManiobrar) { const cam = document.getElementById("caminar"); if (cam && cam.parentNode === v.botones) cam.after(botonCond); else v.botones.append(botonCond); }
-  function ponCamCond() { if (!drv) return; mandos.enableRotate = drv.cam === "libre" ? drv.giraAntes : false; mandos.enablePan = false; }
-  function pintaHud(todo) { if (!drv) return; const r = resumen(drv.rec); hudTx.textContent = "● Grabando · " + datosDe(r) + " · " + num(Math.abs(drv.vel) * 3.6, 0) + " km/h" + (drv.vel < -0.01 ? " atrás" : ""); if (todo) botonCam.textContent = "Cámara: " + CAMS.find((c) => c[0] === drv.cam)[1]; }
+  function ponCamCond() { if (!drv) return; mandos.enableRotate = drv.cam === "arriba" ? false : drv.giraAntes; mandos.enablePan = false; }
+  // Conduciendo con la cámara de detrás, arrastrar la gira alrededor del coche: desde ahí va enganchada al coche (se mueve y gira con él) con el ángulo que le des.
+  // Los mandos son siempre los del coche (adelante es el morro), se mire desde donde se mire.
+  mandos.addEventListener("start", () => { if (drv && drv.cam === "detras" && !drv.mano) { drv.mano = true; drv.camG = pose.g; pintaHud(true); } });
+  function pintaHud(todo) { if (!drv) return; const r = resumen(drv.rec); hudTx.textContent = "● Grabando · " + datosDe(r) + " · " + num(Math.abs(drv.vel) * 3.6, 0) + " km/h" + (drv.vel < -0.01 ? " atrás" : ""); if (todo) botonCam.textContent = "Cámara: " + (drv.cam === "detras" && drv.mano ? "girada ↩" : CAMS.find((c) => c[0] === drv.cam)[1]); }
   const resumen = (r) => ({ largo: r.largo, maniobras: r.largo > 0.05 ? r.cambios + 1 : 0, toques: r.toques, con: r.con ? r.con.slice() : [], seg: Math.round(r.seg) });
   function nuevaGrabacion() { if (vivo) { quitaRastro(vivo); vivo = null; } drv.rec = { pts: [[pose.x, pose.z, pose.g, 0]], largo: 0, cambios: 0, marcha: 0, toques: 0, seg: 0 }; pintaHud(); pide(); }
   function guardaManiobra(callada) {
@@ -1662,18 +1674,18 @@ export async function iniciaReferencias(v) {
     const m = anotaMem(drv.rec.pts, resumen(drv.rec)); if (!callada) pista("Guardada «" + m.nombre + "»: " + datosDe(m)); nuevaGrabacion(); return m;
   }
   function conduce(si) {
-    if (repro) paraRepro(); if (drv) dejaDeConducir();
+    if (repro) paraRepro(); if (drv) dejaDeConducir(); if (rul) cierraRuleta(); if (herr) dejaHerr(true);
     if (!si || !puedeManiobrar) { pintaBotonesMan(); return; }
     if (v.caminando && v.caminando()) { const b = document.getElementById("caminar"); if (b) b.click(); }
     if (maniobra && maniobra.tipo !== "colocado") quitaManiobra();
     eligeCoche(false); if (sel.length || elegida) elige(null);
     ladoMan = 1; man.scale.z = 1; maniobra = { tipo: "conducir", paso: null, queda: true, dur: 0, t0: 0 }; const psi = -pose.g;
-    drv = { rx: pose.x + xtM * Math.cos(psi), rz: pose.z + xtM * Math.sin(psi), psi, vol: 0, vel: 0, pad: { gas: 0, atras: 0, izq: 0, der: 0 }, t: performance.now(), cam: camCond, dist: distCond, giraAntes: mandos.enableRotate, panAntes: mandos.enablePan,
-      ignora: new Set(tocan(pose.x, pose.z, pose.g, true)), rec: null, toqueT: 0, pintaT: 0 };
+    drv = { rx: pose.x + xtM * Math.cos(psi), rz: pose.z + xtM * Math.sin(psi), psi, vol: 0, vel: 0, pad: { gas: 0, atras: 0, izq: 0, der: 0 }, t: performance.now(), cam: camCond, dist: distCond, mano: false, camG: 0, giraAntes: mandos.enableRotate, panAntes: mandos.enablePan,
+      ignora: new Set(tocan(pose.x, pose.z, pose.g, true)), rec: null, toqueT: 0, pintaT: 0, rebob: false };
     nuevaGrabacion(); alcanceMan = Math.max(alcanceMan, Math.hypot(pose.x, pose.z) + 14); if (v.amplia) v.amplia(alcanceMan);
     ponCamCond(); hud.hidden = false; pads.hidden = !(v.MOVIL || matchMedia("(pointer: coarse)").matches); botonCond.setAttribute("aria-pressed", "true"); v.botones.style.display = "none"; document.body.classList.add("refConduce");
     pintaHud(true); pintaBotonesMan(); pintaBarraCoche();
-    pista(pads.hidden ? "Flechas o W A S D para conducir · Espacio frena · Mayús corre · Esc sale" : "Izquierda: volante · Derecha: avanzar y marcha atrás");
+    pista(pads.hidden ? "Flechas o W A S D para conducir · Espacio frena · Mayús corre · arrastra para mirar alrededor · Esc sale" : "Izquierda: volante · Derecha: avanzar y marcha atrás");
     bucleConduce();
   }
   function dejaDeConducir() {
@@ -1704,11 +1716,17 @@ export async function iniciaReferencias(v) {
     if (T(" ")) d.vel -= Math.sign(d.vel) * Math.min(Math.abs(d.vel), dt * 9);
     else if (d.vel < tope) d.vel = Math.min(tope, d.vel + dt * (d.vel < 0 ? (gas > 0 ? 6 : 3) : 2.4)); else if (d.vel > tope) d.vel = Math.max(tope, d.vel - dt * (d.vel > 0 ? (gas < 0 ? 6 : 3) : 2.4));
     let movido = false;
-    if (Math.abs(d.vel) > 0.01) {
+    if (d.rebob || T("r")) {                                        // rebobinar: desanda lo grabado a 3 m/s; lo desandado (y sus toques) deja de contar
+      d.vel = 0; d.vol = 0; const r = d.rec; let queda = dt * 3, algo = false;
+      while (queda > 1e-9 && r.pts.length > 1) { const u = r.pts[r.pts.length - 1], a = r.pts[r.pts.length - 2], L = Math.hypot(u[0] - a[0], u[1] - a[1]);
+        if (L <= queda) { r.pts.pop(); queda -= L; } else { const k = 1 - queda / L, dg = Math.atan2(Math.sin(u[2] - a[2]), Math.cos(u[2] - a[2])); u[0] = a[0] + (u[0] - a[0]) * k; u[1] = a[1] + (u[1] - a[1]) * k; u[2] = a[2] + dg * k; queda = 0; } algo = true; }
+      if (algo) { const u = r.pts[r.pts.length - 1]; recuenta(r); d.psi = -u[2]; d.rx = u[0] + xtM * Math.cos(d.psi); d.rz = u[1] + xtM * Math.sin(d.psi); mueveC(u[0], u[1], u[2]); if (vivo) { quitaRastro(vivo); vivo = null; } if (r.pts.length > 1) { vivo = haceRastro(r.pts, "#ffb224"); rastros.add(vivo); } movido = true; }
+    }
+    else if (Math.abs(d.vel) > 0.01) {
       const ds = d.vel * dt, psi = d.psi + ds * d.vol / RrM, rx = d.rx + ds * Math.cos(psi), rz = d.rz + ds * Math.sin(psi), x = rx - xtM * Math.cos(psi), z = rz - xtM * Math.sin(psi), g = -psi;
       const ahi = tocan(x, z, g, true), choca = ahi.filter((c) => !d.ignora.has(c));
       if (choca.length) {                                           // no se atraviesa: el coche se para y cuenta como un toque
-        if (ahora - d.toqueT > 700) { d.rec.toques++; d.rec.con = d.rec.con || []; for (const c of choca) if (!d.rec.con.includes(c.def.nombre)) d.rec.con.push(c.def.nombre); pista("Toca: " + choca.map((c) => c.def.nombre).join(", ")); } d.toqueT = ahora; d.vel = 0; for (const c of choca) c.toca = true; movido = true;
+        if (ahora - d.toqueT > 700) { d.rec.toques++; d.rec.con = d.rec.con || []; for (const c of choca) if (!d.rec.con.includes(c.def.nombre)) d.rec.con.push(c.def.nombre); (d.rec.tq = d.rec.tq || []).push([d.rec.largo, choca.map((c) => c.def.nombre)]); pista("Toca: " + choca.map((c) => c.def.nombre).join(", ") + " · mantén R o «Rebobinar» para volver a antes del toque"); } d.toqueT = ahora; d.vel = 0; for (const c of choca) c.toca = true; movido = true;
       } else {
         d.psi = psi; d.rx = rx; d.rz = rz; mueveC(x, z, g); movido = true; if (d.ignora.size) for (const c of [...d.ignora]) if (!ahi.includes(c)) d.ignora.delete(c);
         const r = d.rec, m = Math.sign(ds), u = r.pts[r.pts.length - 1]; r.largo += Math.abs(ds); r.seg += dt; if (r.marcha && m !== r.marcha) r.cambios++; r.marcha = m;
@@ -1718,7 +1736,11 @@ export async function iniciaReferencias(v) {
     } else if (giro) { mueveC(pose.x, pose.z, pose.g); movido = true; }
     // la cámara
     const tx = pose.x * M, tz = pose.z * M; let quiero = null;
-    if (d.cam === "detras") {
+    if (d.cam === "detras" && d.mano) {                            // girada a mano: enganchada al coche, conserva el ángulo que le has dado
+      const dg = pose.g - d.camG, ox = camara.position.x - mandos.target.x, oy = camara.position.y - mandos.target.y, oz = camara.position.z - mandos.target.z; d.camG = pose.g;
+      if (dg || tx !== mandos.target.x || tz !== mandos.target.z) { const c = Math.cos(dg), s = Math.sin(dg); mandos.target.set(tx, mandos.target.y, tz); camara.position.set(tx + ox * c + oz * s, mandos.target.y + oy, tz - ox * s + oz * c); movido = true; }
+    }
+    else if (d.cam === "detras") {
       const alto = d.dist * 0.4 + 0.7, libre = Math.max(0.6, Math.min(d.dist, tapaDetras(d.dist) - 0.5)), sube = libre < d.dist ? Math.sqrt(Math.max(alto * alto, d.dist * d.dist + alto * alto - libre * libre)) : alto;      // con una pared detrás, la cámara se queda de este lado y mira desde más arriba
       quiero = ptoCam.set(tx - Math.cos(pose.g) * libre * M, sube * M, tz + Math.sin(pose.g) * libre * M); mandos.target.set(tx, 0.8 * M, tz); }
     else if (d.cam === "arriba") { quiero = ptoCam.set(tx - 0.03, d.dist * 2.4 * M, tz); mandos.target.set(tx, 0, tz); }
@@ -1727,11 +1749,14 @@ export async function iniciaReferencias(v) {
     if (movido) { mandos.update(); pide(); }
     if (ahora - d.pintaT > 250) { d.pintaT = ahora; pintaHud(); }
   }
-  lienzo.addEventListener("wheel", (e) => { if (!drv || drv.cam === "libre") return; e.preventDefault(); e.stopImmediatePropagation(); drv.dist = Math.max(3, Math.min(45, drv.dist * (e.deltaY > 0 ? 1.12 : 1 / 1.12))); }, { capture: true, passive: false });      // conduciendo, la rueda acerca y aleja la cámara que sigue al coche
+  lienzo.addEventListener("wheel", (e) => { if (!drv || drv.cam === "libre") return; e.preventDefault(); e.stopImmediatePropagation();
+    if (drv.cam === "detras" && drv.mano) { const o = camara.position.clone().sub(mandos.target), L = o.length() / M, n = Math.max(2, Math.min(60, L * (e.deltaY > 0 ? 1.12 : 1 / 1.12))); camara.position.copy(mandos.target).addScaledVector(o, n / L); mandos.update(); pide(); return; }
+    drv.dist = Math.max(3, Math.min(45, drv.dist * (e.deltaY > 0 ? 1.12 : 1 / 1.12))); }, { capture: true, passive: false });      // conduciendo, la rueda acerca y aleja la cámara que sigue al coche
   addEventListener("keydown", (e) => {
     if (!drv) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== "range") return; const k = e.key.toLowerCase();
     if (k === "escape") { conduce(false); return; }
-    if (/^(arrow(up|down|left|right)|[wasd]| |shift)$/.test(k)) { teclas[k] = true; if (k !== "shift") e.preventDefault(); }
+    if (k === "c" && !e.ctrlKey && !e.metaKey) { botonCam.click(); return; }
+    if (/^(arrow(up|down|left|right)|[wasdr]| |shift)$/.test(k)) { teclas[k] = true; if (k !== "shift") e.preventDefault(); }
   }, true);
   addEventListener("keyup", (e) => { teclas[e.key.toLowerCase()] = false; }, true); addEventListener("blur", () => { for (const k in teclas) teclas[k] = false; });
 
@@ -1748,8 +1773,8 @@ export async function iniciaReferencias(v) {
     (function late() {
       if (repro !== r) return; requestAnimationFrame(late); const ahora = performance.now(), dt = Math.min(0.05, (ahora - r.t) / 1000); r.t = ahora;
       if (r.espera > 0) r.espera -= dt;
-      else { r.s += dt * 1.8;
-        while (r.i < n - 1 && ac[r.i] <= r.s) { const cambia = m.pts[r.i][3] && m.pts[r.i + 1][3] && m.pts[r.i][3] !== m.pts[r.i + 1][3]; if (cambia && !r.hecho[r.i]) { r.hecho[r.i] = 1; r.s = ac[r.i]; r.espera = 0.45; break; } r.i++; } }      // en cada cambio de marcha se para un momento
+      else { r.s += dt * ((m.pts[r.i][3] || 1) < 0 ? 1.2 : 2.0);      // marcha atrás, más despacio
+        while (r.i < n - 1 && ac[r.i] <= r.s) { const cambia = m.pts[r.i][3] && m.pts[r.i + 1][3] && m.pts[r.i][3] !== m.pts[r.i + 1][3]; if (cambia && !r.hecho[r.i]) { r.hecho[r.i] = 1; r.s = ac[r.i]; r.espera = 0.7; break; } r.i++; } }      // en cada cambio de marcha se para un momento
       const a = m.pts[r.i - 1], b = m.pts[r.i], L = ac[r.i] - ac[r.i - 1], u = L > 1e-6 ? Math.max(0, Math.min(1, (r.s - ac[r.i - 1]) / L)) : 1; let dg = b[2] - a[2]; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI;
       mueveC(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + dg * u);
       const dx = pose.x * M - mandos.target.x, dz = pose.z * M - mandos.target.z; mandos.target.x += dx; mandos.target.z += dz; camara.position.x += dx; camara.position.z += dz; mandos.update(); pide();      // la vista acompaña al coche
@@ -1765,6 +1790,10 @@ export async function iniciaReferencias(v) {
     return (libres.length ? libres : pl).sort((a, b) => lejos(a) - lejos(b))[0];
   }
   let veredicto = null;                                              // lo que ha salido del último cálculo: si entra o no, y por qué
+  // Reglas del cálculo (pedidas por Jonathan el 26/12): manda el tiempo, no el número de maniobras, y los tramos largos se hacen hacia delante.
+  // Se cuenta a ritmo de maniobra: 2 m/s hacia delante, 1 m/s marcha atrás y 3 s por cada cambio de marcha; más de 10 m seguidos marcha atrás casi se prohíbe.
+  const VEL_AD = 2, VEL_AT = 1, SEG_CAMBIO = 3, ATRAS_MAX = 10;
+  const tiempoDe = (r) => (r.adelante || 0) / VEL_AD + (r.atras || 0) / VEL_AT + Math.max(0, (r.maniobras || 1) - 1) * SEG_CAMBIO;
   function calculaAparcar() {                                        // el botón: con lo que haya montado (paredes, columnas, vehículos…), ¿entra el coche en la plaza? ¿cómo?
     if (calculando || !puedeManiobrar) return; const pl = plazaMeta();
     for (const m of memorias.filter((m) => m.calc)) memorias.splice(memorias.indexOf(m), 1);      // lo calculado antes ya no vale: se cambia por lo nuevo
@@ -1774,7 +1803,7 @@ export async function iniciaReferencias(v) {
     for (const c of cosas) { if (!estorba(c)) continue; const r = rectDe(c), R = Math.hypot(r.hx, r.hy); if (Math.min(Math.hypot(r.cx - pose.x, r.cy - pose.z), Math.hypot(r.cx - mt.x, r.cy - mt.z)) > 25 + R) continue;
       rects.push({ cx: r.cx, cy: r.cy, hx: r.hx, hy: r.hy, ang: -r.g }); x0 = Math.min(x0, r.cx - R); x1 = Math.max(x1, r.cx + R); z0 = Math.min(z0, r.cy - R); z1 = Math.max(z1, r.cy + R); }
     const mg = 7, base = { coche: { ancho: OBJ.ancho, batalla: FM.batalla, volDel: FM.volDel, volTras: OBJ.largo / 2 + xtM, radioMin: RrM }, inicio: { x: pose.x + xtM * Math.cos(psi), y: pose.z + xtM * Math.sin(psi), th: psi }, ambos: false,
-      rects, circulos: [], limites: { minX: x0 - mg, maxX: x1 + mg, minY: z0 - mg, maxY: z1 + mg }, margen: 0.1, tolPos: 0.1, tolAng: 0.05, pesoMarchaAtras: 1.3, pesoCambio: 8, tiempoMs: 4000 };
+      rects, circulos: [], limites: { minX: x0 - mg, maxX: x1 + mg, minY: z0 - mg, maxY: z1 + mg }, margen: 0.1, tolPos: 0.1, tolAng: 0.05, pesoMarchaAtras: 1.5, pesoCambio: 8, atrasMax: ATRAS_MAX, pesoAtrasLargo: 8, tiempoMs: 4000 };      // pesos de búsqueda: con estos salen las rutas más limpias; la mejor se elige luego por tiempo
     const metaSentido = (s) => { const th = -mt.g + (s ? Math.PI : 0); return { x: mt.x + xtM * Math.cos(th), y: mt.z + xtM * Math.sin(th), th }; };      // el coche puede acabar mirando a un lado o al otro de la plaza
     const corre = (p) => new Promise((ok) => { const aMano = () => import("./planifica.js").then((mod) => ok(mod.planifica(p))).catch(() => ok(null));
       try { const w = new Worker(new URL("./planifica.js", import.meta.url), { type: "module" }); w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.onerror = () => { w.terminate(); aMano(); }; w.postMessage(p); } catch (err) { aMano(); } });
@@ -1794,10 +1823,11 @@ export async function iniciaReferencias(v) {
         if (r && !r.ok && r.motivo !== "tiempo") { const r2 = await busca(Object.assign({}, p, { margen: 0.03 })); if (r2 && r2.ok) { r2.justo = true; r = r2; } }
         if (r && r.ok && r.puntos && r.puntos.length > 1) { r.sentido = s; salen.push(r); } else if (r && r.ok) { r.sentido = s; r.yaEsta = true; salen.push(r); } else motivo = !r ? (motivo || "error") : r.motivo === "inicio_choca" || !motivo || motivo === "error" ? r.motivo : motivo;
       }
-      const orden = (a, b) => (a.maniobras - b.maniobras) || (a.largo - b.largo); salen.sort(orden);
+      for (const r of salen) r.tiempo = r.yaEsta ? 0 : tiempoDe(r);
+      const orden = (a, b) => (a.tiempo - b.tiempo) || (a.maniobras - b.maniobras); salen.sort(orden);      // la mejor es la que menos tarda
       if (salen.length && !salen[0].yaEsta) {                      // de la mejor, además, la variante que busca menos metros aunque tenga más maniobras
-        avisa(3); const m = salen[0], r = await busca(Object.assign({}, base, { meta: metaSentido(m.sentido), pesoCambio: 1.5, margen: m.justo ? 0.03 : 0.1 }));
-        if (r && r.ok && r.puntos && r.puntos.length > 1 && r.largo < m.largo * 0.92) { r.sentido = m.sentido; r.justo = m.justo; if (r.maniobras <= m.maniobras) salen[0] = r; else { r.corta = true; salen.push(r); } }
+        avisa(3); const m = salen[0], r = await busca(Object.assign({}, base, { meta: metaSentido(m.sentido), pesoCambio: 2, margen: m.justo ? 0.03 : 0.1 }));
+        if (r && r.ok && r.puntos && r.puntos.length > 1 && r.largo < m.largo * 0.92) { r.sentido = m.sentido; r.justo = m.justo; r.tiempo = tiempoDe(r); if (r.tiempo < m.tiempo) salen[0] = r; else { r.corta = true; salen.push(r); } }
       }
       calculando = null;
       if (!salen.length) {
@@ -1813,9 +1843,9 @@ export async function iniciaReferencias(v) {
       const como0 = (r) => (r.corta ? "la más corta" : (r.puntos[r.puntos.length - 1].marcha || 1) < 0 ? "entrando marcha atrás" : "entrando de frente"), hechas = [];
       const como = (r) => como0(r) + (r !== salen[0] && !r.corta && como0(r) === como0(salen[0]) ? " y quedando mirando al otro lado" : "");
       for (const r of salen) { if (r.yaEsta) continue; const pts = r.pts || aPts(r);
-        hechas.push([r, anotaMem(pts, { nombre: (hechas.length ? "Otra manera: " : "La mejor: ") + como(r), calc: true, ve: !hechas.length, maniobras: r.maniobras, largo: r.largo, toques: 0, holgura: isFinite(r.holguraMin) ? r.holguraMin : null })]); }
-      const [r0, m0] = hechas[0], dato = (r) => r.maniobras + (r.maniobras === 1 ? " maniobra" : " maniobras") + ", " + num(r.largo, 1) + " m";
-      veredicto = { ok: true, texto: "Sí entra. Lo mejor, " + como(r0) + ": " + dato(r0) + (isFinite(r0.holguraMin) ? ", " + Math.round(r0.holguraMin * 100) + " cm de holgura mínima" : "") + "." + (r0.justo || r0.holguraMin < 0.08 ? " Muy justo: solo sale dejando menos de 10 cm." : "") + (FM.anchoEspejos && r0.holguraMin < (FM.anchoEspejos - OBJ.ancho) / 2 ? " Ojo: va sin contar los retrovisores (con ellos abiertos mide " + num(FM.anchoEspejos, 2) + " m de ancho); habría que plegarlos." : "")
+        hechas.push([r, anotaMem(pts, { nombre: (hechas.length ? "Otra manera: " : "La mejor: ") + como(r), calc: true, ve: !hechas.length, maniobras: r.maniobras, largo: r.largo, tiempo: Math.round(r.tiempo), toques: 0, holgura: isFinite(r.holguraMin) ? r.holguraMin : null })]); }
+      const [r0, m0] = hechas[0], dato = (r) => r.maniobras + (r.maniobras === 1 ? " maniobra" : " maniobras") + ", " + num(r.largo, 1) + " m, unos " + Math.round(r.tiempo) + " s";
+      veredicto = { ok: true, texto: "Sí entra. Lo mejor, " + como(r0) + ": " + dato(r0) + (isFinite(r0.holguraMin) ? ", " + Math.round(r0.holguraMin * 100) + " cm de holgura mínima" : "") + "." + (r0.justo || r0.holguraMin < 0.08 ? " Muy justo: solo sale dejando menos de 10 cm." : "") + (r0.atrasSeguido > ATRAS_MAX + 0.5 ? " Ojo: obliga a ir " + Math.round(r0.atrasSeguido) + " m seguidos marcha atrás; no encuentro otra manera." : "") + (FM.anchoEspejos && r0.holguraMin < (FM.anchoEspejos - OBJ.ancho) / 2 ? " Ojo: va sin contar los retrovisores (con ellos abiertos mide " + num(FM.anchoEspejos, 2) + " m de ancho); habría que plegarlos." : "")
         + (hechas.length > 1 ? " También: " + hechas.slice(1).map(([r]) => como(r) + " (" + dato(r) + ")").join("; ") + "." : "") };
       guardaMems(); pintaRastros(); pista(veredicto.texto); pintaBotonesMan(); reproduce(m0);
     })();
@@ -1824,7 +1854,8 @@ export async function iniciaReferencias(v) {
     const caja = el("div", { className: "mems" }); caja.append(el("h4", { textContent: "Mis maniobras" }));
     if (!memorias.length) caja.append(el("p", { className: "info", textContent: "Conduce el coche: cada recorrido se guarda aquí con su rastro, para repetirlo y compararlo con otros." }));
     for (const m of memorias) {
-      const f = el("div", { className: "mem" }), pt = el("i"); pt.style.background = m.color;
+      const f = el("div", { className: "mem" }), pt = el("input", { type: "color", className: "colMem", value: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : "#4fd08a", title: "Cambiar el color de su rastro" });
+      pt.addEventListener("input", () => { m.color = pt.value; pintaRastros(); pide(); }); pt.addEventListener("change", () => { m.color = pt.value; guardaMems(); pintaRastros(); pide(); });
       const nom = Object.assign(bt(m.nombre, () => {}), { className: "nom", title: "Dos toques para cambiarle el nombre" });
       nom.addEventListener("dblclick", () => { const i = el("input", { type: "text", value: m.nombre, maxLength: 40 }); let hecho = false; nom.replaceWith(i); i.focus(); i.select();
         const pone = (si) => { if (hecho) return; hecho = true; if (si && i.value.trim()) { m.nombre = i.value.trim(); guardaMems(); } pintaBotonesMan(); };
@@ -1861,6 +1892,8 @@ body.refConduce #refPista { bottom: 100px; }
 @media (pointer: coarse), (max-width: 700px) { #refHud { bottom: auto; top: max(48px, env(safe-area-inset-top)); } #refHud .dato { min-width: 0; } #refCoche { bottom: auto; top: 48px; } }
 .refV .mems { flex-basis: 100%; width: 100%; margin-top: 4px; } .refV .mems h4 { margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--tenue, #9aa4ad); text-transform: uppercase; letter-spacing: 0.04em; }
 .refV .mem { display: flex; align-items: center; gap: 6px; margin: 3px 0; } .refV .mem i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.refV .mem input.colMem { flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; appearance: none; -webkit-appearance: none; overflow: hidden; }
+.refV .mem input.colMem::-webkit-color-swatch-wrapper { padding: 0; } .refV .mem input.colMem::-webkit-color-swatch { border: 0; border-radius: 50%; } .refV .mem input.colMem::-moz-color-swatch { border: 0; border-radius: 50%; }
 .refV .mem .nom { flex: 1 1 auto; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .refV .mem small { flex: none; color: var(--tenue, #9aa4ad); font-size: 11px; } .refV .mem input { flex: 1 1 auto; min-width: 0; font: inherit; }
 .refV .mem button.mini { flex: none; padding: 3px 5px; min-width: 26px; line-height: 0; } .refV .mem button.mini svg { width: 16px; height: 16px; } .refV .mem button.mini:not(:has(svg)) { line-height: 1.2; }
 ` }));
@@ -2250,7 +2283,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   // ---------- Ruleta: el menú redondo que sale donde se clica, y las herramientas que se usan en la propia vista 3D ----------
   // Se abre con un clic derecho corto (arrastrar con el derecho sigue desplazando la vista) o, más rápido, con Alt + botón derecho: pulsar, tirar hacia el sector y soltar.
   // Sobre el suelo sale la de añadir; sobre una figura, la de acciones; sobre el coche del visor, la suya. En el móvil: mantener el dedo, o el botón "+".
-  const RR = MOVIL ? 104 : 96, R_CENTRO = 26;
+  const RR = MOVIL ? 104 : 96, R_CENTRO = 26, R_PASA = RR - 18;      // R_PASA: con el ratón, llegar a esta distancia del centro ya elige el sector
   const ruleta = el("div", { id: "refRuleta", hidden: true }); document.body.appendChild(ruleta);
   const chipHerr = el("div", { id: "refHerr", hidden: true }), etqHerr = el("div", { id: "refTrazoEtq", hidden: true }), barraFila = el("div", { id: "refFila", className: "refFlota", hidden: true }); document.body.append(chipHerr, etqHerr, barraFila);
   let rul = null, herr = null, ultimaRul = null, fila = null, cuentaFilas = 0, dcho = null, encimaLienzo = false, largoT = null;
@@ -2311,7 +2344,12 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
       { t: "Borrar", i: "borrar", rojo: true, h: () => { for (const o of las()) quita(o); } },
       { t: "Ocultar", i: "ocultar", h: () => { for (const o of las()) { o.oculta = true; situa(o); } elige(null); pintaPanel(); pista("Oculta: se vuelve a ver con su ojo, en la lista de Referencias."); } },
       { t: "Mover", i: "mover", h: () => empiezaMueve(las(), c) },
-      { t: "Otro igual", i: "otro", h: () => { const n = copiaDe(c, 0, 0); elige(n, false); empiezaMueve([n], n, true); } }];
+      c.def.id === "pared" ? { t: "Seguir pared", i: "pared", h: (p) => siguePared(c, p) } : { t: "Otro igual", i: "otro", h: () => { const n = copiaDe(c, 0, 0); elige(n, false); empiezaMueve([n], n, true); } }];
+  }
+  function siguePared(c, p) {                                         // otra pared que sale de la esquina de esta (la más cercana a donde se abrió la ruleta); el imán la encaja como a las demás
+    const L = (c.opt.ancho || 1) / 2, cg = Math.cos(c.giro), sg = Math.sin(c.giro), e1 = [c.x + cg * L, c.z - sg * L], e2 = [c.x - cg * L, c.z + sg * L], a = !p || Math.hypot(p.x - e1[0], p.z - e1[1]) <= Math.hypot(p.x - e2[0], p.z - e2[1]) ? e1 : e2;
+    elige(null); dejaHerr(); herr = { tipo: "trazo", nombre: "Pared", tz: ["Pared", c.opt.alto || 2.5], a: [a[0], a[1]], b: [a[0], a[1]], ang: 90, lado: 1, ancho: 2.5, largo: 5 }; ultimaRul = { tipo: "trazo", nombre: "Pared", tz: herr.tz };
+    previa(); pintaHerr(); pista("La pared sale de esa esquina: llévala hasta donde acaba y haz clic");
   }
   function itemsCoche() {
     return [{ t: "Conducir", i: "conducir", h: () => conduce(true) }, { t: "Calcular cómo aparcar", i: "calcular", h: () => { abreMan(true); calculaAparcar(); } }, { t: "Girar 90°", i: "girar", h: () => { mueveC(pose.x, pose.z, pose.g + Math.PI / 2); pintaBarraCoche(); } }, null,
@@ -2329,7 +2367,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
       else { if (!p) return; items = itemsSuelo(); }
     }
     const x = Math.max(RR + 96, Math.min(innerWidth - RR - 96, e.clientX)), y = Math.max(RR + 46, Math.min(innerHeight - RR - 46, e.clientY));      // cerca de un borde se aparta lo justo para caber
-    rul = { x, y, p, items, pila: [], titulo, gesto: !!gesto, id: e.pointerId, sobre: -1, t: performance.now() }; pintaRuleta();
+    rul = { x, y, p, items, pila: [], titulo, gesto: !!gesto, id: e.pointerId, sobre: -1, t: performance.now(), armada: Math.hypot(e.clientX - x, e.clientY - y) < R_CENTRO + 6 }; pintaRuleta();
   }
   function pintaRuleta(sinAnimar) {
     if (!rul) { ruleta.hidden = true; return; } ruleta.textContent = ""; ruleta.classList.toggle("sale", !sinAnimar); rul.nodos = []; ruleta.hidden = false; ruleta.style.left = rul.x + "px"; ruleta.style.top = rul.y + "px";
@@ -2349,9 +2387,9 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   // -- las herramientas: trazar, pintar una fila de plazas, mover lo que se lleva en el cursor. Siguen puestas hasta Esc o un clic derecho.
   function usa(h, p) {
     ultimaRul = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, id: h.id };
-    if (h.tipo === "pieza") { const antes = callado; callado = true; const c = pon(h.id); callado = antes; if (p) { c.x = Math.round(p.x * 20) / 20; c.z = Math.round(p.z * 20) / 20; situa(c); } elige(c, false); return; }
+    if (h.tipo === "pieza") { const antes = callado; callado = true; const c = pon(h.id); callado = antes; if (p) { c.x = Math.round(p.x * 20) / 20; c.z = Math.round(p.z * 20) / 20; situa(c); } elige(c, false); empiezaMueve([c], c, true); herr.nombre = h.nombre; pintaHerr(); return; }      // la pieza va con el cursor: un clic la planta, Esc la quita
     dejaHerr(); herr = { tipo: h.tipo, nombre: h.nombre, tz: h.tz, a: null, b: null, ang: fila ? fila.ang : 90, lado: 1, ancho: fila ? fila.ancho : 2.5, largo: fila ? fila.largo : 5 };
-    if (p) { herr.a = puntoHerr(p); herr.b = herr.a; previa(); }      // desde la ruleta, el trazo ya empieza donde se abrió
+    if (p) { herr.cur = puntoHerr(p); previa(); }      // desde la ruleta no se planta nada: la muestra va con el cursor y el primer clic izquierdo marca dónde empieza
     pintaHerr();
   }
   function empiezaMueve(lista, ref, nueva) { dejaHerr(); herr = { tipo: "mueve", nombre: "Mover", lista: lista.map((o) => [o, o.x, o.z]), ref, rx: ref.x, rz: ref.z, nueva: !!nueva }; pintaHerr(); }
@@ -2362,7 +2400,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   }
   function pintaHerr() {
     chipHerr.textContent = ""; chipHerr.hidden = !herr; lienzo.style.cursor = herr ? "crosshair" : ""; if (!herr) return;
-    const como = herr.tipo === "mueve" ? "muévelo y haz clic para soltarlo" : herr.tipo === "fila" ? "arrastra la línea donde van (la rueda cambia el ángulo)" : herr.tz && herr.tz[2] && herr.tz[2] !== "pintura" ? "de esquina a esquina: arrastra, o clic y clic" : "de un extremo al otro: arrastra, o clic y clic";
+    const como = herr.tipo === "mueve" ? "muévelo y haz clic para soltarlo" : herr.tipo === "fila" ? "arrastra la línea donde van (la rueda cambia el ángulo)" : herr.tz && herr.tz[2] && herr.tz[2] !== "pintura" ? "clic en una esquina y clic en la otra (o arrastra)" : herr.a ? "llévala hasta donde acaba y haz clic" : "clic donde empieza y clic donde acaba (o arrastra)";
     chipHerr.append(el("b", { textContent: herr.nombre }), el("span", { textContent: " · " + como + " · Esc o clic derecho para dejarla" }), Object.assign(bt("✕", () => dejaHerr(true)), { className: "mini", title: "Dejar la herramienta" }));
   }
   const puntoHerr = (p) => encaja(p.x, p.z, herr && herr.a && (herr.tipo === "fila" || (herr.tz && (!herr.tz[2] || herr.tz[2] === "pintura"))) ? herr.a : null);
@@ -2376,7 +2414,9 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   }
   const textoFila = (f, n) => n + (n === 1 ? " plaza" : " plazas") + " " + ANG_FILA.find((q) => q[0] === f.ang)[1] + " · " + num(Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), 1) + " m";
   function previa(e) {
-    const h = herr; if (!h || !h.a) { prevG.visible = false; etqHerr.hidden = true; return; }
+    let h = herr; if (!h || h.tipo === "mueve" || (!h.a && !h.cur)) { prevG.visible = false; etqHerr.hidden = true; return; }
+    const muestra = !h.a;                                             // sin empezar: una muestra de lo que se va a poner, pegada al cursor
+    if (muestra) { const q = h.cur, m = h.tipo === "fila" ? [5.2, 0] : h.tz[2] === "rect" ? [3, 2.4] : h.tz[2] === "suelo" ? [2, 2] : h.tz[2] === "pintura" ? [1.5, 0] : [1.2, 0]; h = Object.assign({}, h, { a: q, b: [q[0] + m[0], q[1] + m[1]] }); }
     const a = h.a, b = h.b || a, dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), pts = []; let texto = "";
     const marco = (x, z, g, w, f) => { const q = [[-w / 2, -f / 2], [w / 2, -f / 2], [w / 2, f / 2], [-w / 2, f / 2]].map(([lx, lz]) => V3(x + lx * Math.cos(g) + lz * Math.sin(g), YS + 0.03, z - lx * Math.sin(g) + lz * Math.cos(g))); for (let i = 0; i < 4; i++) pts.push(q[i], q[(i + 1) % 4]); };
     cajaPrev.visible = false;
@@ -2384,9 +2424,9 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     else if (h.tz[2] === "rect" || h.tz[2] === "suelo") { marco((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, Math.abs(dx), Math.abs(dz)); texto = num(Math.abs(dx), 2) + " × " + num(Math.abs(dz), 2) + " m"; }
     else { const alto = h.tz[2] === "pintura" ? 0.02 : h.tz[1]; cajaPrev.visible = L > 0.01; cajaPrev.scale.set(Math.max(L, 0.01), alto, h.tz[2] === "pintura" ? 0.12 : 0.15); cajaPrev.position.set((a[0] + b[0]) / 2, YS + alto / 2, (a[1] + b[1]) / 2); cajaPrev.rotation.y = Math.atan2(-dz, dx); texto = num(L, 2) + " m"; }
     lineasPrev.geometry.dispose(); lineasPrev.geometry = new THREE.BufferGeometry().setFromPoints(pts); prevG.visible = true;
-    etqHerr.textContent = texto; etqHerr.hidden = false; if (e) { etqHerr.style.left = (e.clientX + 16) + "px"; etqHerr.style.top = (e.clientY + 18) + "px"; } pide();
+    etqHerr.textContent = muestra ? h.nombre + " · clic para empezar" : texto; etqHerr.hidden = false; if (e) { etqHerr.style.left = (e.clientX + 16) + "px"; etqHerr.style.top = (e.clientY + 18) + "px"; } pide();
   }
-  function acabaHerr() {                                              // el trazo se vuelve piezas de verdad; la herramienta sigue puesta para la siguiente
+  function acabaHerr() {                                              // el trazo se vuelve piezas de verdad y la herramienta se deja: para otra, clic derecho y tirar hacia su sector
     const h = herr; if (!h || !h.a || !h.b) return; const a = h.a, b = h.b, dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]), largo = Math.hypot(dx, dz), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, antes = callado; callado = true; let hecho = false;
     const pared = (x, z, L, g, alto) => { const c = pon("pared"); c.opt.ancho = L; c.opt.fondo = 0.15; c.opt.alto = alto; construye(c); c.x = x; c.z = z; c.y = 0; c.giro = g; situa(c); etiquetaDe(c); return c; };
     if (h.tipo === "fila") { const ps = plazasDe(h); if (ps.length) { fila = { a, b, lado: h.lado, ang: h.ang, ancho: h.ancho, largo: h.largo, cosas: [], n: ++cuentaFilas }; haceFila(); hecho = true; } }
@@ -2394,7 +2434,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     else if (h.tz[2] === "suelo") { if (dx >= 0.3 && dz >= 0.3) { const c = pon("suelo_pieza"); c.opt.ancho = dx; c.opt.fondo = dz; c.opt.textura = texSueloEd; construye(c); c.x = cx; c.z = cz; c.y = 0.004; c.giro = 0; situa(c); elige(c, false); hecho = true; } }
     else if (h.tz[2] === "pintura") { if (largo >= 0.2) { const c = pon("suelo_pieza"); c.opt.ancho = largo; c.opt.fondo = 0.12; c.opt.alto = 0.01; c.opt.textura = ""; c.opt.color = "#f4f4f0"; construye(c); c.x = cx; c.z = cz; c.y = 0.006; c.giro = Math.atan2(-(b[1] - a[1]), b[0] - a[0]); situa(c); etiquetaDe(c); elige(c, false); hecho = true; } }
     else if (largo >= 0.2) { const c = pared(cx, cz, largo, Math.atan2(-(b[1] - a[1]), b[0] - a[0]), h.tz[1]); elige(c, false); hecho = true; }
-    callado = antes; h.a = null; h.b = null; prevG.visible = false; etqHerr.hidden = true; if (hecho) pintaPanel(); pintaBarraFila(); pide();
+    callado = antes; h.a = null; h.b = null; h.cur = null; prevG.visible = false; etqHerr.hidden = true; if (hecho) { herr = null; if (h.mandos != null) mandos.enabled = h.mandos; pintaHerr(); pintaPanel(); } pintaBarraFila(); pide();
   }
   function haceFila() {                                               // pone (o rehace) las plazas de la fila que se está retocando
     if (!fila) return; const antes = callado; callado = true; for (const c of fila.cosas) if (cosas.includes(c)) quita(c); fila.cosas = [];
@@ -2439,11 +2479,22 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   }, true);
   window.addEventListener("pointermove", (e) => {
     if (largoT && e.pointerId === largoT.id && Math.hypot(e.clientX - largoT.x, e.clientY - largoT.y) > 8) { clearTimeout(largoT.t); largoT = null; }
-    if (rul) { marcaSector(sectorEn(e)); return; }
+    if (rul) {
+      const i = sectorEn(e); marcaSector(i);
+      if (!rul.gesto && e.pointerType === "mouse" && !e.buttons) {      // con el ratón basta mover: sale la ruleta, se tira hacia un sector y al llegar al rótulo se elige, sin otro clic; un submenú se abre ahí mismo, para seguir tirando
+        const d = Math.hypot(e.clientX - rul.x, e.clientY - rul.y);
+        if (d < R_CENTRO + 6) rul.armada = true;                       // (si la ruleta salió apartada del borde, primero hay que pasar por el centro)
+        else if (rul.armada && i >= 0 && d >= R_PASA && !rul.items[i].rojo) {      // lo que borra pide su clic
+          if (rul.items[i].sub) { rul.x = Math.max(RR + 96, Math.min(innerWidth - RR - 96, e.clientX)); rul.y = Math.max(RR + 46, Math.min(innerHeight - RR - 46, e.clientY)); rul.armada = Math.hypot(e.clientX - rul.x, e.clientY - rul.y) < R_CENTRO + 6; }
+          eligeSector(i);
+        }
+      }
+      return;
+    }
     if (!herr || (e.target !== lienzo && e.pointerId !== herr.pid)) return;
     const p = sueloDe(e); if (!p) return;
     if (herr.tipo === "mueve") { const x = Math.round(p.x * 20) / 20, z = Math.round(p.z * 20) / 20; if (herr.coche) mueveC(x, z, pose.g); else for (const [o, x0, z0] of herr.lista) { o.x = x0 + x - herr.rx; o.z = z0 + z - herr.rz; situa(o); } return; }
-    if (herr.a) { herr.b = puntoHerr(p); previa(e); }
+    if (herr.a) { herr.b = puntoHerr(p); previa(e); } else { herr.cur = puntoHerr(p); previa(e); }
   }, true);
   window.addEventListener("pointerup", (e) => {
     if (largoT && e.pointerId === largoT.id) { clearTimeout(largoT.t); largoT = null; }
