@@ -203,7 +203,7 @@ export function iniciaMando(v, opciones = {}) {
     if (m.t === "elige") { const c = cosa(m.k); if (c) r.elige(c); else if (!m.k) r.elige(null); mandaEstado(); return; }
     if (m.t === "mueve") {
       if (!Array.isArray(m.l) || !alDia(m)) return;
-      for (const e of m.l.slice(0, 80)) { if (!Array.isArray(e)) continue; const [k, x, z, g] = e, c = cosa(k); if (!c || c.fija || !num(x) || !num(z) || !num(g)) continue; c.x = entre(x, -60, 60); c.z = entre(z, -60, 60); c.giro = g; r.situa(c); }
+      for (const e of m.l.slice(0, 80)) { if (!Array.isArray(e)) continue; const [k, x, z, g] = e, c = cosa(k); if (!c || c.fija || !num(x) || !num(z) || !num(g)) continue; c.x = entre(x, -60, 60); c.z = entre(z, -60, 60); c.giro = g; if (m.l.length === 1 && c.def && c.def.id === "techo" && r.acopla) r.acopla(c); r.situa(c); }      // el techo, también desde el mando, se pega a las paredes
       return;                                                        // el eco le llega al mando con el siguiente "estado"; él sabe no hacerle caso a lo que está arrastrando
     }
     if (m.t === "gira") { const c = cosa(m.k); if (c && num(m.d) && r.giraSel) { r.elige(c); r.giraSel(entre(m.d, -Math.PI, Math.PI)); } mandaEstado(); return; }
@@ -278,7 +278,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=15";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=16";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {

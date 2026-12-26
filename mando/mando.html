@@ -62,7 +62,8 @@ body.planoGrande .zz { visibility: hidden; } body.sinEnlace .zz { opacity: 0.4; 
 #planoTapa { position: absolute; inset: 0; }
 body.planoGrande #plano { left: max(8px, var(--sl)); top: calc(var(--cabT) + 4px); width: calc(100% - max(8px, var(--sl)) - max(8px, var(--sr))); height: calc(100% - var(--cabT) - 12px); border-color: var(--acento); }
 body.planoGrande #planoTapa { display: none; }
-body:not(.planoGrande) #elegida, body:not(.planoGrande) #bEncuadra { display: none; }
+body:not(.planoGrande) #elegida, body:not(.planoGrande) #bEncuadra, body:not(.planoGrande) #bSigue { display: none; }
+#bSigue.on { border-color: var(--acento) !important; color: var(--acento); }
 #elegida { position: absolute; left: 212px; right: 112px; top: 13px; font-size: 13px; color: var(--tenue); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* "Encoger" y "Encuadrar": uno al lado del otro, arriba a la izquierda del plano grande (antes se montaban uno encima del otro) */
 #rul { position: fixed; inset: 0; z-index: 60; touch-action: none; }
@@ -204,7 +205,7 @@ body.sinSala #estado { display: none; }
 <div id="plano">
   <canvas id="lz"></canvas>
   <div id="elegida"></div>
-  <div id="planoBot"><button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button><button type="button" id="bEncuadra" hidden>Encuadrar</button><button type="button" id="herrSale" hidden>✕ Dejar</button></div>
+  <div id="planoBot"><button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button><button type="button" id="bSigue" title="El plano sigue a la bola (de lado enseña el alzado) o se queda fijo desde arriba">Sigue a la bola</button><button type="button" id="bEncuadra" hidden>Encuadrar</button><button type="button" id="herrSale" hidden>✕ Dejar</button></div>
   <div id="planoTapa"></div>
 </div>
 <div id="rul" hidden></div>
@@ -237,6 +238,6 @@ body.sinSala #estado { display: none; }
   <button type="button" id="bApp" hidden>Pantalla completa y aplicación</button>
 </div></div>
 <div id="escaner" hidden><video playsinline muted></video><div class="marco"></div><p>Apunta al QR de la pantalla del ordenador</p><button type="button" id="bEscCierra">Cancelar</button></div>
-<script type="module" src="mando.js?v=15"></script>
+<script type="module" src="mando.js?v=16"></script>
 </body>
 </html>
