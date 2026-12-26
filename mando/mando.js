@@ -256,8 +256,8 @@ function inicia() {
     $("bEncuadra").hidden = !aMano;
     g.clearRect(0, 0, W, H);
     const paso = [0.1, 0.5, 1, 5, 10].find((p) => p * esc >= 22 * dpr) || 50; g.strokeStyle = "rgba(214,222,228,0.10)"; g.lineWidth = 1; g.beginPath();
-    for (let x = Math.ceil((cx - W / 2 / esc) / paso) * paso; px(x) < W; x += paso) { g.moveTo(px(x), 0); g.lineTo(px(x), H); }
-    for (let z = Math.ceil((cz - H / 2 / esc) / paso) * paso; pz(z) < H; z += paso) { g.moveTo(0, pz(z)); g.lineTo(W, pz(z)); }
+    for (let x = Math.ceil((cx - W / 2 / esc) / paso) * paso, i = 0; px(x) < W && i < 400; x += paso, i++) { g.moveTo(px(x), 0); g.lineTo(px(x), H); }
+    for (let z = Math.ceil((cz - H / 2 / esc) / paso) * paso, i = 0; pz(z) < H && i < 400; z += paso, i++) { g.moveTo(0, pz(z)); g.lineTo(W, pz(z)); }
     g.stroke(); g.fillStyle = "rgba(154,167,177,0.8)"; g.font = 12 * dpr + "px system-ui, sans-serif"; g.textAlign = "left"; g.fillText("cuadro = " + (paso >= 1 ? paso + " m" : paso * 100 + " cm"), (document.body.classList.contains("planoGrande") ? 84 : 10) * dpr, H - 10 * dpr);
     // el objeto del visor, donde esté ahora
     const L = S.obj.largo * esc, A = S.obj.ancho * esc, selObj = elegida === OBJ;
@@ -305,11 +305,11 @@ function inicia() {
     $("plano").style.borderColor = tinte;
     const o = S.obj, altoO = o.alto || 1.45, dO = Math.hypot(o.largo, o.ancho) / 2, uO = S.pose.x * alz.co - S.pose.z * alz.si; let u0 = uO - dO, u1 = uO + dO, alto = Math.max(3, altoO + 0.5);
     const cajas = S.cosas.map((c) => [c, cajaAlz(c)]); for (const [c, b] of cajas) { if (c.oc) continue; u0 = Math.min(u0, b.u0); u1 = Math.max(u1, b.u1); alto = Math.max(alto, b.y1 + 0.5); }
-    const fijo = arr && String(arr.tipo).startsWith("alz") && geoA, suelo = H - 70 * dpr;      // mientras se arrastra no se reencuadra
-    const e2 = fijo ? geoA.e2 : Math.min((W - 100 * dpr) / (u1 - u0 + 1), (suelo - 44 * dpr) / alto), cu = fijo ? geoA.cu : (u0 + u1) / 2, U = (u) => W / 2 + (u - cu) * e2, Vy = (y) => suelo - y * e2; geoA = { e2, cu, suelo, W, H, cajas };
+    const fijo = arr && String(arr.tipo).startsWith("alz") && geoA, pie = Math.min(70 * dpr, H * 0.24), cabeza = Math.min(44 * dpr, H * 0.16), suelo = H - pie;      // mientras se arrastra no se reencuadra. Los márgenes se encogen con el plano pequeño: con los del grande la escala salía negativa y el dibujo no acababa nunca (el móvil se colgaba)
+    const e2 = fijo ? geoA.e2 : Math.max(0.5, Math.min(Math.max(W * 0.5, W - 100 * dpr) / (u1 - u0 + 1), (suelo - cabeza) / alto)), cu = fijo ? geoA.cu : (u0 + u1) / 2, U = (u) => W / 2 + (u - cu) * e2, Vy = (y) => suelo - y * e2; geoA = { e2, cu, suelo, W, H, cajas };
     g.strokeStyle = tinte; g.globalAlpha = 0.9; g.lineWidth = 2 * dpr; g.beginPath(); g.moveTo(0, suelo); g.lineTo(W, suelo); g.stroke();
     g.fillStyle = tinte; g.font = 12 * dpr + "px system-ui, sans-serif"; g.textAlign = "left"; g.strokeStyle = tinte; g.globalAlpha = 0.45; g.lineWidth = dpr; g.beginPath();
-    for (let y = 1; Vy(y) > 30 * dpr; y++) { g.moveTo(0, Vy(y)); g.lineTo(W, Vy(y)); g.fillText(y + " m", (grande() ? 84 : 8) * dpr, Vy(y) - 4 * dpr); } g.stroke(); g.globalAlpha = 1;
+    for (let y = 1; y < 60 && Vy(y) > cabeza * 0.7; y++) { g.moveTo(0, Vy(y)); g.lineTo(W, Vy(y)); g.fillText(y + " m", (grande() ? 84 : 8) * dpr, Vy(y) - 4 * dpr); } g.stroke(); g.globalAlpha = 1;
     { const co = Math.cos(S.pose.g), si = Math.sin(S.pose.g), wO = (Math.abs(co * alz.co + si * alz.si) * o.largo + Math.abs(si * alz.co - co * alz.si) * o.ancho) * e2;      // el objeto del visor
       g.fillStyle = "rgba(233,238,242,0.16)"; g.strokeStyle = elegida === OBJ ? "#ffffff" : "#e9eef2"; g.lineWidth = 2 * dpr; g.beginPath(); redondo(U(uO) - wO / 2, Vy(altoO), wO, altoO * e2 - 2 * dpr, Math.min(12 * dpr, wO / 4)); g.fill(); g.stroke(); }
     const ce = porK(elegida);
@@ -482,7 +482,7 @@ function inicia() {
     if (arr.tipo === "mueve") { for (const i of arr.ini) { const c = porK(i.k); if (c) { c.x = i.x + x - arr.x0; c.z = i.z + z - arr.z0; } } porMover = arr.ks; mandaMueve(); }
     else if (arr.tipo === "coche") { S.pose.x = entre(arr.px + x - arr.x0, -30, 30); S.pose.z = entre(arr.pz + z - arr.z0, -30, 30); mandaCoche(); }
     else {
-      const a2 = giroDe(arr.px, arr.pz, x, z); let dg = a2 - arr.ang; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI; arr.ang = a2;
+      const a2 = giroDe(arr.px, arr.pz, x, z); let dg = a2 - arr.ang; if (!isFinite(dg)) dg = 0; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI; arr.ang = a2;
       const ref = arr.tipo === "gira" ? porK(elegida) : null; dg = imanCuartos(arr, dg, ref ? ref.g : S.pose.g, false);      // engancha al pasar por 0, 90, 180 y 270 grados, una vez cada uno
       if (arr.tipo === "gira") { girando(arr.px, arr.pz, arr.ks, dg); porMover = arr.ks; mandaMueve(); } else { S.pose.g += dg; mandaCoche(); }
     }
