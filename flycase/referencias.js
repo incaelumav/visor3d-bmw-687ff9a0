@@ -1819,17 +1819,18 @@ export async function iniciaReferencias(v) {
     if (!maniobra) { ladoMan = 1; man.scale.z = 1; maniobra = { tipo: "colocado", paso: null, queda: true, dur: 0, t0: 0 }; }
     eligeCoche(false); if (!m.ve) { m.ve = true; pintaRastros(); }
     const n = m.pts.length, ac = [0]; for (let i = 1; i < n; i++) ac.push(ac[i - 1] + Math.hypot(m.pts[i][0] - m.pts[i - 1][0], m.pts[i][1] - m.pts[i - 1][1]));
-    const r = repro = { m, ac, s: 0, i: 1, t: performance.now(), espera: 0.5, hecho: {} }; mueveC(m.pts[0][0], m.pts[0][1], m.pts[0][2]);
+    const r = repro = { m, ac, s: 0, i: 1, t: performance.now(), espera: 0.5, hecho: {} }; ultRepro = m; mueveC(m.pts[0][0], m.pts[0][1], m.pts[0][2]);
     alcanceMan = Math.max(alcanceMan, ...m.pts.map((p) => Math.hypot(p[0], p[1]) + 10)); if (v.amplia) v.amplia(alcanceMan); pintaBotonesMan(); pintaBarraCoche();
     (function late() {
       if (repro !== r) return; requestAnimationFrame(late); const ahora = performance.now(), dt = Math.min(0.05, (ahora - r.t) / 1000); r.t = ahora;
-      if (r.espera > 0) r.espera -= dt;
+      if (r.pausa) { /* parada a mano: se queda donde está */ }
+      else if (r.espera > 0) r.espera -= dt;
       else { r.s += dt * ((m.pts[r.i][3] || 1) < 0 ? 1.2 : 2.0);      // marcha atrás, más despacio
         while (r.i < n - 1 && ac[r.i] <= r.s) { const cambia = m.pts[r.i][3] && m.pts[r.i + 1][3] && m.pts[r.i][3] !== m.pts[r.i + 1][3]; if (cambia && !r.hecho[r.i]) { r.hecho[r.i] = 1; r.s = ac[r.i]; r.espera = 0.7; break; } r.i++; } }      // en cada cambio de marcha se para un momento
       const a = m.pts[r.i - 1], b = m.pts[r.i], L = ac[r.i] - ac[r.i - 1], u = L > 1e-6 ? Math.max(0, Math.min(1, (r.s - ac[r.i - 1]) / L)) : 1; let dg = b[2] - a[2]; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI;
       mueveC(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + dg * u);
       const dx = pose.x * M - mandos.target.x, dz = pose.z * M - mandos.target.z; mandos.target.x += dx; mandos.target.z += dz; camara.position.x += dx; camara.position.z += dz; mandos.update(); pide();      // la vista acompaña al coche
-      if (r.s >= ac[n - 1]) { paraRepro(); pista("«" + m.nombre + "»: " + datosDe(m)); }
+      if (r.s >= ac[n - 1] && !r.pausa) { if (bucleRepro) { r.s = 0; r.i = 1; r.espera = 0.8; r.hecho = {}; } else { paraRepro(); pista("«" + m.nombre + "»: " + datosDe(m)); } }
     })();
   }
 
@@ -2088,7 +2089,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   }
   function quitaManiobra() {
     if (maniobra && maniobra.tipo === "colocado") { mandos.target.set(0, mandos.target.y, 0); mandos.update(); }
-    if (drv) dejaDeConducir(); if (repro) paraRepro(); for (const c of cosas) c.toca = false; rozando = [];
+    if (drv) dejaDeConducir(); if (repro) paraRepro(); ultRepro = null; for (const c of cosas) c.toca = false; rozando = [];
     maniobra = null; alcanceMan = mapa ? mapaDatos.lado / 2 : 0; if (puedeManiobrar) mueveC(0, 0, 0); if (v.amplia) v.amplia(alcanceMan); edificios.length = 0;
     for (const c of cosas.filter((c) => c.deEscena)) quita(c);
     while (man.children.length) { const o = man.children[0]; man.remove(o); o.traverse((q) => { if (q.geometry) q.geometry.dispose(); if (q.material) for (const m of [].concat(q.material)) if (m.map) { m.map.dispose(); m.dispose(); } }); }
@@ -2165,7 +2166,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
       if (FM.giroParedes) circulo(xtM, RrM, FM.giroParedes / 2, 0.05, "#aeb6bd");
       rotulo(xtM, 0.02, RrM + Rext, "Diámetro de giro " + num(FM.giro, 1) + " m"); rotulo(xtM, 0.02, RrM, "Ruedas a tope: " + Math.round(dentro) + "° la de dentro, " + Math.round(fuera) + "° la de fuera");
       alcanceMan = Math.hypot(xtM, RrM) + Rext; if (v.amplia) v.amplia(alcanceMan);             // deja mirar al centro de la maniobra, no solo al coche
-      maniobra = { t0: performance.now(), dur: 14000, paso: (u) => { const a = suave(u) * Math.PI * 2; poseEje(xtM + RrM * Math.sin(a), RrM - RrM * Math.cos(a), a); } };
+      maniobra = { t0: performance.now(), dur: 14000, bucle: true, paso: (u) => { const a = (maniobra && maniobra.bucle ? u : suave(u)) * Math.PI * 2; poseEje(xtM + RrM * Math.sin(a), RrM - RrM * Math.cos(a), a); } };
     } else {
       // Aparcar en línea, con el bordillo a la derecha: el coche sale del hueco y vuelve a entrar marcha atrás con dos giros a tope.
       const hueco = 0.75, del = COCHES.find((q) => q.id === "vw_golf"), tras = COCHES.find((q) => q.id === "seat_ibiza"), L = OBJ.largo, W = OBJ.ancho;
@@ -2179,12 +2180,36 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
       const entra = (u) => { const fi = (u < 0.5 ? 2 * u : 2 - 2 * u) * alfa; if (u < 0.5) poseEje(xtM + Ln - RrM * Math.sin(fi), -d + RrM - RrM * Math.cos(fi), -fi); else poseEje(xtM + RrM * Math.sin(fi), -RrM + RrM * Math.cos(fi), -fi); };
       maniobra = { t0: performance.now(), dur: 17000, paso: (u) => { if (u < 0.36) entra(1 - suave(u / 0.36)); else if (u < 0.46) entra(0); else entra(suave((u - 0.46) / 0.54)); } };     // sale, espera y vuelve a entrar
     }
-    maniobra.tipo = tipo; pintaBotonesMan();
-    (function late() { if (maniobra && maniobra.paso) { pide(3); requestAnimationFrame(late); } })();              // mientras dura, se pide pintar en cada fotograma (si no, el coche no se mueve)
+    maniobra.tipo = tipo; maniobra.paso0 = maniobra.paso; pintaBotonesMan(); lateMan();
   }
+  let latiendo = false;
+  function lateMan() { if (latiendo) return; latiendo = true; (function late() { if (maniobra && maniobra.paso && maniobra.pausaU == null) { pide(3); requestAnimationFrame(late); } else latiendo = false; })(); }      // mientras dura, se pide pintar en cada fotograma (si no, el coche no se mueve)
   function pasoManiobra() {
-    if (!maniobra || !maniobra.paso) return; const u = Math.min(1, (performance.now() - maniobra.t0) / maniobra.dur); maniobra.paso(u);
-    if (u >= 1) { maniobra.paso = null; if (!maniobra.queda) mueveC(0, 0, 0); }                              // en la calle se queda donde acaba; en las otras vuelve a su sitio                                                // acaba donde empezó; el dibujo se queda hasta que se quite
+    if (!maniobra || !maniobra.paso) return; let u = maniobra.pausaU != null ? maniobra.pausaU : Math.min(1, (performance.now() - maniobra.t0) / maniobra.dur);
+    if (u >= 1 && maniobra.bucle && maniobra.pausaU == null) { maniobra.t0 = performance.now(); u = 0; }      // sin fin: al acabar la vuelta empieza otra, hasta que se pare a mano
+    maniobra.paso(u);
+    if (u >= 1) { maniobra.paso = null; if (!maniobra.queda) mueveC(0, 0, 0); pintaBotonesMan(); }                              // en la calle se queda donde acaba; en las otras vuelve a su sitio                                                // acaba donde empezó; el dibujo se queda hasta que se quite
+  }
+  let ultRepro = null, bucleRepro = false;
+  function estadoMan() {
+    if (repro) return { hay: 1, viva: repro.pausa ? 0 : 1, pausa: repro.pausa ? 1 : 0, bucle: bucleRepro ? 1 : 0, u: repro.s / (repro.ac[repro.ac.length - 1] || 1), nombre: repro.m.nombre || "", tipo: "guardada" };
+    if (maniobra && maniobra.paso0) { const m = maniobra; return { hay: 1, viva: m.paso && m.pausaU == null ? 1 : 0, pausa: m.pausaU != null ? 1 : 0, bucle: m.bucle ? 1 : 0, u: !m.paso ? 1 : m.pausaU != null ? m.pausaU : Math.min(1, (performance.now() - m.t0) / m.dur), nombre: "", tipo: m.tipo }; }
+    if (ultRepro && memorias.includes(ultRepro)) return { hay: 1, viva: 0, pausa: 0, bucle: bucleRepro ? 1 : 0, u: 1, nombre: ultRepro.nombre || "", tipo: "guardada" };
+    return { hay: 0, viva: 0, pausa: 0, bucle: 0, u: 0, nombre: "", tipo: "" };
+  }
+  function controlMan(op) {
+    if (repro) {
+      const r = repro, fin = r.ac[r.ac.length - 1], va = (s) => { r.s = Math.max(0, Math.min(fin - 0.01, s)); r.i = 1; while (r.i < r.ac.length - 1 && r.ac[r.i] <= r.s) r.i++; r.espera = 0; };
+      if (op === "pausa") r.pausa = !r.pausa; else if (op === "inicio") { va(0); r.pausa = true; } else if (op === "repite") { va(0); r.pausa = false; } else if (op === "avanza") va(r.s + Math.max(1, fin * 0.1)); else if (op === "retro") va(r.s - Math.max(1, fin * 0.1)); else if (op === "bucle") bucleRepro = !bucleRepro;
+      pintaBotonesMan(); return;
+    }
+    if (maniobra && maniobra.paso0) {
+      const m = maniobra, uAhora = !m.paso ? 1 : m.pausaU != null ? m.pausaU : Math.min(1, (performance.now() - m.t0) / m.dur);
+      const pon = (u, pausa) => { u = Math.max(0, Math.min(0.999, u)); m.paso = m.paso0; m.t0 = performance.now() - u * m.dur; m.pausaU = pausa ? u : null; m.paso(u); pide(3); lateMan(); };
+      if (op === "pausa") { if (!m.paso) pon(0, false); else pon(uAhora, m.pausaU == null); } else if (op === "inicio") pon(0, true); else if (op === "repite") pon(0, false); else if (op === "avanza") pon(uAhora + 0.1, m.pausaU != null); else if (op === "retro") pon(uAhora - 0.1, m.pausaU != null); else if (op === "bucle") m.bucle = !m.bucle;
+      pintaBotonesMan(); return;
+    }
+    if (ultRepro && memorias.includes(ultRepro)) { if (op === "bucle") bucleRepro = !bucleRepro; else if (op === "pausa" || op === "repite" || op === "inicio") { reproduce(ultRepro); if (op === "inicio" && repro) repro.pausa = true; } }
   }
   const botonesMan = el("div", { className: "grupo" });
   const panelMan = Object.assign(document.createElement("div"), { id: "refMan", className: "refV", hidden: true }); document.body.appendChild(panelMan); movible(panelMan);
@@ -2635,5 +2660,5 @@ body.refSim #vistas > :not(#refBoton, #refMedidas, #refCuadricula, #refEdicion, 
   const pre = new URLSearchParams(location.search).get("ref");     // ?ref=hombre,mujer,maleta_cabina pone esas referencias al cargar
   if (pre != null) { abre(true); for (const id of pre.split(",")) if (id) pon(id); }
   cocheListo = true;
-  return { reproduciendo: () => !!repro, pose: () => pose, planoPant: (x, z) => { const r = lienzoPlano.getBoundingClientRect(), k = r.width / lienzoPlano.width; return [r.left + (lienzoPlano.width / 2 + (x - planoC[0]) * planoEsc) * k, r.top + (lienzoPlano.height / 2 + (z - planoC[1]) * planoEsc) * k]; }, mapaEn: (lat, lon, lado) => { Object.assign(mapaDatos, { lat, lon, lado: lado || 60, x: 0, z: 0, giro: 0, texto: lat + ", " + lon }); return cargaMapa(); }, quitaMapa: () => quitaMapa(true), hayMapa: () => !!mapa, simulacion, desplazaVista, deshace, duplica: (c) => copiaDe(c, 0.6, 0.6), abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
+  return { reproduciendo: () => !!repro, pose: () => pose, planoPant: (x, z) => { const r = lienzoPlano.getBoundingClientRect(), k = r.width / lienzoPlano.width; return [r.left + (lienzoPlano.width / 2 + (x - planoC[0]) * planoEsc) * k, r.top + (lienzoPlano.height / 2 + (z - planoC[1]) * planoEsc) * k]; }, mapaEn: (lat, lon, lado) => { Object.assign(mapaDatos, { lat, lon, lado: lado || 60, x: 0, z: 0, giro: 0, texto: lat + ", " + lon }); return cargaMapa(); }, quitaMapa: () => quitaMapa(true), hayMapa: () => !!mapa, simulacion, desplazaVista, deshace, duplica: (c) => copiaDe(c, 0.6, 0.6), abreRuleta: (x, y, gesto) => abreRuleta({ clientX: x, clientY: y, pointerId: -1 }, gesto), ruleta: () => rul, eligeSector, herramienta: () => herr, usa, filaDe: () => fila, veredicto: () => veredicto, calculando: () => calculando, conduce, eligeCoche, memorias: () => memorias, reproduce, calculaAparcar, guardaManiobra, coloca, pon, quita, lleva, alinea, elige, abre, abreMan, medidas, cotas: (lado, opaco) => { if (lado) ladoCotas = lado; if (opaco) opacoCotas = opaco; rehaceCotas(); }, agrupa, seleccion: () => sel, giraSel, cuadricula: (o) => { Object.assign(CUAD, o || {}); haceCuadro(); }, ponCuadricula, maniobra: haceManiobra, quitaManiobra, conduciendo: () => drv, volante: ponVolante, colocaCoche, aparcamiento: montaAparcamiento, abreEd, montaEntrada, ENT, rozando: () => rozando, maniobrando: () => !!(maniobra && maniobra.paso), controlMan, estadoMan, listaCotas: () => [...new Set(cotas.map((c) => c.nom))].map((n) => ({ nom: n, oc: cotasOcultas.has(n) ? 1 : 0 })), ponCota: (nom, si) => { if (nom === "*") cotasOcultas.clear(); else if (si) cotasOcultas.delete(nom); else cotasOcultas.add(nom); rehaceCotas(); }, CUAD, duraManiobra: () => (maniobra ? maniobra.dur / 1000 : 0), infoCalle: () => infoCalle, pista, cosas, CATALOGO, FUENTES, estilo, situa, construye, raiz };
 }

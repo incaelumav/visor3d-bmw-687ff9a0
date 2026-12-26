@@ -107,17 +107,19 @@ export function iniciaMando(v, opciones = {}) {
     color: (c.gid ? c.gcolor : c.marca) || null, gid: c.gid || 0, gnom: c.gid ? c.gnom || "" : "", oc: c.oculta ? 1 : 0, fija: c.fija ? 1 : 0, esc: c.deEscena ? 1 : 0 });
   let manTipo = "", aparTipo = "";
   function foto() {
-    const r = R(), l = cosas(), hay = !!(r && r.duraManiobra && r.duraManiobra() > 0), viva = !!(r && r.maniobrando && r.maniobrando()), mov = puedeMover();
-    if (!hay) manTipo = ""; const apar = l.some((c) => c.gnom === "Aparcamiento"); if (!apar) aparTipo = "";
+    const r = R(), l = cosas(), mov = puedeMover(), em = (r && r.estadoMan && r.estadoMan()) || { hay: 0 }, hay = !!em.hay, viva = !!em.viva;
+    if (!hay) manTipo = ""; else if (em.tipo) manTipo = em.tipo; const apar = l.some((c) => c.gnom === "Aparcamiento"); if (!apar) aparTipo = "";
+    const mem = r && r.memorias ? r.memorias().slice(-12).map((q) => ({ n: q.n, nombre: String(q.nombre || "Maniobra").slice(0, 40), calc: q.calc ? 1 : 0 })) : [];
+    const cu = r && r.CUAD ? { paso: r.CUAD.paso, radio: r3(r.CUAD.radio), suelo: r.CUAD.conSuelo ? 1 : 0, paredes: r.CUAD.conParedes ? 1 : 0 } : null;
     let sel = []; try { sel = r && r.seleccion ? r.seleccion().map((c) => c.n) : []; } catch (err) { /* sin selección */ }
     return { t: "estado", obj: objeto(), frente: r3(FR), pose: pose(), sel,
       lim: { polMin: r3(mandos.minPolarAngle), polMax: r3(mandos.maxPolarAngle), rMin: r3(mandos.minDistance), rMax: r3(mandos.maxDistance) },
       puede: { refs: r ? 1 : 0, mover: mov ? 1 : 0, maniobras: mov && r.maniobra ? 1 : 0, aparcar: mov && r.aparcamiento ? 1 : 0, cuad: r && r.ponCuadricula ? 1 : 0, medidas: r && r.medidas ? 1 : 0, demo: v.demo && v.demo.arranca ? 1 : 0 },
-      man: { hay: hay ? 1 : 0, viva: viva ? 1 : 0, tipo: manTipo }, apar: apar ? aparTipo || "si" : "", cuad: pulsado("refCuadricula"), med: pulsado("refMedidas"), demo: enDemo() ? 1 : 0, libre: libre() ? 1 : 0,
+      man: { hay: hay ? 1 : 0, viva: viva ? 1 : 0, tipo: manTipo, pausa: em.pausa ? 1 : 0, bucle: em.bucle ? 1 : 0, nombre: em.nombre || "" }, mem, cotas: r && r.listaCotas ? r.listaCotas().slice(0, 16) : [], malla: cu, apar: apar ? aparTipo || "si" : "", cuad: pulsado("refCuadricula"), med: pulsado("refMedidas"), demo: enDemo() ? 1 : 0, libre: libre() ? 1 : 0,
       ver: (r && r.veredicto && r.veredicto()) || null, calc: r && r.calculando && r.calculando() ? 1 : 0, sim: document.body.classList.contains("refSim") ? 1 : 0,
       cosas: l.map(ficha) };
   }
-  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim, f.ver, f.calc, f.sim]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
+  const firmaDe = (f) => JSON.stringify([f.cosas, f.sel, f.man, f.apar, f.cuad, f.med, f.demo, f.libre, f.puede, f.obj, f.lim, f.ver, f.calc, f.sim, f.mem, f.cotas, f.malla]);      // la pose va aparte (cambia en cada fotograma de una maniobra)
   const camMsg = () => { const a = esf(); return { t: "cam", az: r3(a.az), pol: r3(a.pol), r: r3(a.r) }; };
 
   // Foto del objeto visto desde arriba (cenital.png, la misma del plano del visor), reducida, para el plano del mando.
@@ -189,6 +191,20 @@ export function iniciaMando(v, opciones = {}) {
     if (m.t === "maniobra") { if (!puedeMover()) return; if (["giro", "linea", "calle"].includes(m.tipo)) { r.maniobra(m.tipo); manTipo = m.tipo; } else { r.quitaManiobra(); manTipo = ""; } mandaEstado(); return; }
     if (m.t === "aparca") { if (!puedeMover() || !r.aparcamiento) return; if (["bateria", "linea", "espiga", "garaje"].includes(m.tipo)) { r.aparcamiento(m.tipo); aparTipo = m.tipo; } else { r.aparcamiento(null); aparTipo = ""; } mandaEstado(); return; }
     if (m.t === "cuad") { if (r.ponCuadricula) r.ponCuadricula(!!m.si); mandaEstado(); return; }
+    if (m.t === "oculta" || m.t === "fija") {                        // ver/ocultar y bloquear/soltar lo elegido (su grupo entero, si va en grupo)
+      const c = cosa(m.k); if (!c) return; const l = c.gid ? cosas().filter((o) => o.gid === c.gid) : [c];
+      for (const o of l) { if (m.t === "oculta") { o.oculta = !!m.si; r.situa(o); } else o.fija = !!m.si; }
+      mandaEstado(); return;                                         // sigue elegido: así se puede volver a enseñar o soltar desde el mismo botón
+    }
+    if (m.t === "man") { if (puedeMover() && r.controlMan && ["pausa", "inicio", "repite", "avanza", "retro", "bucle"].includes(m.op)) r.controlMan(m.op); mandaEstado(); return; }
+    if (m.t === "repro") { const q = puedeMover() && r.memorias && r.memorias().find((o) => o.n === m.n); if (q && r.reproduce) r.reproduce(q); mandaEstado(); return; }
+    if (m.t === "cota") { if (r.ponCota && typeof m.nom === "string" && m.nom.length < 80) r.ponCota(m.nom, !!m.si); mandaEstado(); return; }
+    if (m.t === "malla") {                                           // la malla: tamaño del cuadro, lo que abarca, con suelo, con paredes
+      if (!r.cuadricula || !r.CUAD) return; const o = {};
+      if ([0.1, 0.25, 0.5, 1].includes(m.paso)) o.paso = m.paso; if (m.crece === 1 || m.crece === -1) o.radio = entre(r.CUAD.radio * (m.crece > 0 ? 1.5 : 1 / 1.5), 0.5, 60);
+      if (m.suelo === 0 || m.suelo === 1) o.conSuelo = !!m.suelo; if (m.paredes === 0 || m.paredes === 1) o.conParedes = !!m.paredes;
+      r.cuadricula(o); if (r.ponCuadricula) r.ponCuadricula(true); mandaEstado(); return;
+    }
     if (m.t === "medidas") { if (r.medidas) r.medidas(!!m.si); mandaEstado(); return; }
   }
   // Lo que cambia en la pantalla grande (alguien mueve algo con el ratón, gira la vista, una maniobra mueve el coche...) se le cuenta al mando.
@@ -214,7 +230,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=5";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=6";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {

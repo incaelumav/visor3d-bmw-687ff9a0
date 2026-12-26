@@ -51,9 +51,9 @@ body.planoGrande #rueda { visibility: hidden; }
 #rueda { pointer-events: none; }      /* el dibujo no se toca: lo que se toca es su zona, más ancha (.zz) */
 .zz { position: fixed; z-index: 1; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: ns-resize; }
 #zzC { left: calc(50% - 62px); width: 124px; top: var(--cabT); bottom: var(--planoPie); }      /* la del centro: el doble de ancha que el dibujo */
-.zz.lat { top: var(--cabT); bottom: 0; display: flex; }      /* pegadas a los dos lados; la bola y los botones de esquina van por encima */
-#zzI { left: 0; width: calc(46px + var(--sl)); padding-left: var(--sl); } #zzD { right: 0; width: calc(46px + var(--sr)); padding-right: var(--sr); justify-content: flex-end; }
-.zz.lat .tira { width: 20px; margin: 8px 5px; border-radius: 10px; border: 1px solid var(--linea); background: repeating-linear-gradient(to bottom, rgba(214, 222, 228, 0.3) 0 2px, transparent 2px 9px), rgba(35, 40, 45, 0.6); }
+.zz.lat { top: var(--cabT); bottom: 0; display: flex; }      /* la del lado izquierdo: del borde hasta donde acaba el botón redondo del menú, y por encima de él */
+#zzI { left: 0; width: calc(max(12px, var(--sl)) + 58px); padding-left: var(--sl); bottom: calc(max(12px, var(--sb)) + 62px); }
+.zz.lat .tira { flex: 1; margin: 8px 8px 4px; border-radius: 12px; border: 1px solid var(--linea); background: repeating-linear-gradient(to bottom, rgba(214, 222, 228, 0.3) 0 2px, transparent 2px 9px), rgba(35, 40, 45, 0.6); }
 .zz.lat.viva .tira { border-color: var(--acento); background: repeating-linear-gradient(to bottom, var(--acento) 0 2px, transparent 2px 9px), rgba(48, 42, 30, 0.9); }
 body.planoGrande .zz { visibility: hidden; } body.sinEnlace .zz { opacity: 0.4; pointer-events: none; }
 /* El plano: pequeño y a la vista; al tocarlo se agranda y entonces se trabaja dentro de él */
@@ -62,14 +62,24 @@ body.planoGrande .zz { visibility: hidden; } body.sinEnlace .zz { opacity: 0.4; 
 #planoTapa { position: absolute; inset: 0; }
 body.planoGrande #plano { left: max(8px, var(--sl)); top: calc(var(--cabT) + 4px); width: calc(100% - max(8px, var(--sl)) - max(8px, var(--sr))); height: calc(100% - var(--cabT) - 12px); border-color: var(--acento); }
 body.planoGrande #planoTapa { display: none; }
-body:not(.planoGrande) #elegida, body:not(.planoGrande) #bEncuadra, body:not(.planoGrande) #barraSel { display: none; }
-#elegida { position: absolute; left: 10px; right: 120px; top: 8px; font-size: 13px; color: var(--tenue); pointer-events: none; }
-#bEncuadra, #bPlano { position: absolute; top: 6px; min-height: 30px; padding: 3px 10px; font-size: 13px; border-radius: 999px; background: rgba(35, 40, 45, 0.9); }
-#bPlano { left: 6px; bottom: 6px; top: auto; } #bEncuadra { left: 52px; bottom: 6px; top: auto; }
-body.planoGrande #bPlano { left: 76px; min-height: 38px; padding: 4px 12px; } body.planoGrande #bEncuadra { left: 128px; min-height: 38px; }
-body:not(.planoGrande) #bPlano { top: 3px; bottom: auto; left: auto; right: 3px; min-height: 22px; padding: 0 6px; font-size: 12px; border: none; background: none; color: var(--tenue); pointer-events: none; }
-#barraSel { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 6px; }
-#barraSel button { min-height: 38px; padding: 4px 12px; font-size: 14px; background: rgba(35, 40, 45, 0.95); white-space: nowrap; }
+body:not(.planoGrande) #elegida, body:not(.planoGrande) #bEncuadra { display: none; }
+#elegida { position: absolute; left: 212px; right: 112px; top: 13px; font-size: 13px; color: var(--tenue); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* "Encoger" y "Encuadrar": uno al lado del otro, arriba a la izquierda del plano grande (antes se montaban uno encima del otro) */
+#planoBot { position: absolute; left: 6px; top: 6px; display: flex; gap: 6px; }
+#planoBot button { min-height: 34px; padding: 3px 11px; font-size: 13px; border-radius: 999px; background: rgba(35, 40, 45, 0.92); white-space: nowrap; }
+body:not(.planoGrande) #planoBot { left: auto; right: 3px; top: 3px; pointer-events: none; }
+body:not(.planoGrande) #bPlano { min-height: 22px; padding: 0 6px; font-size: 12px; border: none; background: none; color: var(--tenue); }
+/* Barras de abajo: la de lo elegido (girar, duplicar, ver, bloquear, quitar) y la de la maniobra (principio, atrás, pausa, adelante, sin fin, quitar).
+   Con el plano pequeño se reparten a los dos lados de él; con el plano grande, juntas en el centro. */
+#barras { position: fixed; z-index: 3; left: 0; right: 0; bottom: max(12px, var(--sb)); display: flex; flex-direction: column-reverse; gap: 6px; pointer-events: none; }
+#barras .fila { display: flex; justify-content: center; align-items: center; }
+#barras .g { flex: 1; display: flex; gap: 6px; } #barras .g:first-child { justify-content: flex-end; }
+#barras .hueco { flex: none; width: calc(min(38vw, 230px) + 14px); }
+body.planoGrande #barras .hueco { width: 6px; }
+#barras button { pointer-events: auto; min-height: 40px; min-width: 44px; padding: 4px 8px; display: grid; place-items: center; background: rgba(35, 40, 45, 0.96); }
+#barras button svg { width: 20px; height: 20px; display: block; }
+#barras button[aria-pressed="true"] { background: rgba(48, 42, 30, 0.96); }
+body.sinEnlace #barras { display: none; }
 #aviso { position: fixed; z-index: 3; inset: var(--cabT) 0 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px 24px; text-align: center; background: rgba(27, 31, 35, 0.9); font-size: 16px; line-height: 1.4; }
 #aviso p { margin: 0; max-width: 30ch; }
 #aviso small { color: var(--tenue); font-size: 13px; }
@@ -145,7 +155,7 @@ small { color: var(--tenue); font-size: 12px; }
 #entradaPista { font-size: 12.5px; color: #ff8a80; } #entradaPista:empty { display: none; }
 #bApp { align-self: flex-start; min-height: 30px; padding: 2px 0; border: none; background: none; color: var(--tenue); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 body.sinSala #estado { display: none; }
-@media (orientation: portrait) { :root { --planoAlto: min(24vh, 170px); --planoPie: calc(var(--planoAlto) + 84px); } #plano { left: calc(50% - 30vw); width: 60vw; } }
+@media (orientation: portrait) { :root { --planoAlto: min(24vh, 170px); --planoPie: calc(var(--planoAlto) + 84px); } #plano { left: calc(50% - 30vw); width: 60vw; } #barras .hueco { width: 6px; } #barras button { min-width: 38px; padding: 4px 5px; } }
 /* Pantalla baja (móvil tumbado, con la barra del navegador): cabecera estrecha y rótulos más pequeños, para dejar el alto a los mandos */
 @media (max-height: 480px) {
   :root { --cab: 30px; }
@@ -171,14 +181,15 @@ body.sinSala #estado { display: none; }
 </div>
 <div class="zz" id="zzC" aria-hidden="true"></div>
 <div class="zz lat" id="zzI" title="Acercar y alejar: desliza arriba o abajo"><div class="tira"></div></div>
-<div class="zz lat" id="zzD" title="Acercar y alejar: desliza arriba o abajo"><div class="tira"></div></div>
 <div id="plano">
   <canvas id="lz"></canvas>
   <div id="elegida"></div>
-  <button type="button" id="bEncuadra" hidden>Encuadrar</button>
-  <button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button>
-  <div id="barraSel" hidden><button type="button" id="bIzq">⟲</button><button type="button" id="bDer">⟳</button><button type="button" id="bCopia">Duplicar</button><button type="button" id="bQuita">Quitar</button></div>
+  <div id="planoBot"><button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button><button type="button" id="bEncuadra" hidden>Encuadrar</button></div>
   <div id="planoTapa"></div>
+</div>
+<div id="barras">
+  <div class="fila" id="barraSel" hidden><div class="g"><button type="button" id="bIzq" aria-label="Girar a la izquierda" title="Girar a la izquierda"></button><button type="button" id="bDer" aria-label="Girar a la derecha" title="Girar a la derecha"></button><button type="button" id="bCopia" aria-label="Duplicar" title="Duplicar"></button></div><div class="hueco"></div><div class="g"><button type="button" id="bOjo" aria-label="Ver u ocultar" title="Ver u ocultar"></button><button type="button" id="bCandado" aria-label="Bloquear o soltar" title="Bloquear o soltar"></button><button type="button" id="bQuita" aria-label="Quitar" title="Quitar"></button></div></div>
+  <div class="fila" id="barraMan" hidden><div class="g"><button type="button" id="mInicio" aria-label="Al principio" title="Al principio"></button><button type="button" id="mRetro" aria-label="Retroceder" title="Retroceder"></button><button type="button" id="mPausa" aria-label="Parar o seguir" title="Parar o seguir"></button></div><div class="hueco"></div><div class="g"><button type="button" id="mAvanza" aria-label="Avanzar" title="Avanzar"></button><button type="button" id="mBucle" aria-label="Repetir sin parar" title="Repetir sin parar"></button><button type="button" id="mQuita" aria-label="Quitar la maniobra" title="Quitar la maniobra"></button></div></div>
 </div>
 <div id="bolaCaja">
   <canvas id="bola" aria-label="Bola de vista: arrastra para girar la vista de la pantalla grande"></canvas>
@@ -204,6 +215,6 @@ body.sinSala #estado { display: none; }
   <button type="button" id="bApp" hidden>Pantalla completa y aplicación</button>
 </div></div>
 <div id="escaner" hidden><video playsinline muted></video><div class="marco"></div><p>Apunta al QR de la pantalla del ordenador</p><button type="button" id="bEscCierra">Cancelar</button></div>
-<script type="module" src="mando.js?v=5"></script>
+<script type="module" src="mando.js?v=6"></script>
 </body>
 </html>
