@@ -164,5 +164,7 @@ export function iniciaDemo(v) {
   if (new URLSearchParams(location.search).has("demo")) {                                        // ?demo: empieza sola en cuanto el modelo está cargado
     const carga = document.getElementById("carga"); (function listo() { if (carga && !carga.hidden && getComputedStyle(carga).display !== "none" && getComputedStyle(carga).opacity !== "0") return setTimeout(listo, 400); setTimeout(() => { if (!vivo && V() && V().refs) arranca(); else if (!vivo) setTimeout(listo, 500); }, 2500); })();
   }
-  return { arranca, para, vivo: () => vivo, GUION_COCHE, GUION_CAJA };
+  const api = { arranca, para, vivo: () => vivo, GUION_COCHE, GUION_CAJA, hazDemo, turnoNuevo: () => ++turno };
+  if (new URLSearchParams(location.search).has("promo") && objeto.tipo === "coche") import("./promo.js").then((m) => m.iniciaPromo(v, api)).catch((err) => console.warn("Sin promo:", err));      // ?promo: rueda las escenas del vídeo promocional
+  return api;
 }
