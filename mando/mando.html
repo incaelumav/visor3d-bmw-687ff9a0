@@ -65,6 +65,12 @@ body.planoGrande #planoTapa { display: none; }
 body:not(.planoGrande) #elegida, body:not(.planoGrande) #bEncuadra { display: none; }
 #elegida { position: absolute; left: 212px; right: 112px; top: 13px; font-size: 13px; color: var(--tenue); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* "Encoger" y "Encuadrar": uno al lado del otro, arriba a la izquierda del plano grande (antes se montaban uno encima del otro) */
+#rul { position: fixed; inset: 0; z-index: 60; touch-action: none; }
+#rul button { position: absolute; transform: translate(-50%, -50%); width: 60px; height: 60px; padding: 0; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 1px; font-size: 9.5px; line-height: 1; background: rgba(35, 40, 45, 0.96); border: 1px solid var(--linea, #3a424a); color: inherit; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+#rul button svg { width: 22px; height: 22px; }
+#rul button.sobre { border-color: var(--acento); color: var(--acento); transform: translate(-50%, -50%) scale(1.14); }
+#rul i { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid var(--acento); pointer-events: none; }
+#herrSale { border-color: var(--acento) !important; color: var(--acento); }
 #planoBot { position: absolute; left: 6px; top: 6px; display: flex; gap: 6px; }
 #planoBot button { min-height: 34px; padding: 3px 11px; font-size: 13px; border-radius: 999px; background: rgba(35, 40, 45, 0.92); white-space: nowrap; }
 body:not(.planoGrande) #planoBot { left: auto; right: 3px; top: 3px; pointer-events: none; }
@@ -195,9 +201,10 @@ body.sinSala #estado { display: none; }
 <div id="plano">
   <canvas id="lz"></canvas>
   <div id="elegida"></div>
-  <div id="planoBot"><button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button><button type="button" id="bEncuadra" hidden>Encuadrar</button></div>
+  <div id="planoBot"><button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button><button type="button" id="bEncuadra" hidden>Encuadrar</button><button type="button" id="herrSale" hidden>✕ Dejar</button></div>
   <div id="planoTapa"></div>
 </div>
+<div id="rul" hidden></div>
 <div id="barras">
   <div class="fila" id="barraSel" hidden><div class="g"><button type="button" id="bIzq" aria-label="Girar a la izquierda" title="Girar a la izquierda"></button><button type="button" id="bDer" aria-label="Girar a la derecha" title="Girar a la derecha"></button><button type="button" id="bCopia" aria-label="Duplicar" title="Duplicar"></button></div><div class="hueco"></div><div class="g"><button type="button" id="bTalla" aria-label="Cambiar el tamaño" title="Cambiar el tamaño" hidden></button><button type="button" id="bOjo" aria-label="Ver u ocultar" title="Ver u ocultar"></button><button type="button" id="bCandado" aria-label="Bloquear o soltar" title="Bloquear o soltar"></button><button type="button" id="bQuita" aria-label="Quitar" title="Quitar"></button></div></div>
   <div class="fila" id="barraCond" hidden><div class="g"><button type="button" id="cReb" aria-label="Rebobinar: mantener pulsado" title="Rebobinar: mantener pulsado"></button></div><div class="hueco"></div><div class="g"><button type="button" id="cGuarda" aria-label="Guardar la maniobra" title="Guardar la maniobra"></button><button type="button" id="cSale" aria-label="Dejar de conducir" title="Dejar de conducir"></button></div></div>
@@ -227,6 +234,6 @@ body.sinSala #estado { display: none; }
   <button type="button" id="bApp" hidden>Pantalla completa y aplicación</button>
 </div></div>
 <div id="escaner" hidden><video playsinline muted></video><div class="marco"></div><p>Apunta al QR de la pantalla del ordenador</p><button type="button" id="bEscCierra">Cancelar</button></div>
-<script type="module" src="mando.js?v=11"></script>
+<script type="module" src="mando.js?v=12"></script>
 </body>
 </html>

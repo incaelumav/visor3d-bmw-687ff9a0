@@ -267,9 +267,10 @@ function inicia() {
       else { g.beginPath(); if (c.forma === "redonda") g.ellipse(mx, mz, Math.max(w / 2, 5 * dpr), Math.max(d / 2, 5 * dpr), 0, 0, 7); else redondo(c.caja[0] * esc, c.caja[1] * esc, w, d, Math.min(6 * dpr, w / 4, d / 4)); if (c.forma !== "suelo") g.fill(); g.stroke(); }
       g.restore();
     }
+    pintaHerrM();
     const t = tirador();
     if (t) { const ax = t.px + t.R * Math.cos(t.a), az = t.pz - t.R * Math.sin(t.a); g.strokeStyle = "rgba(255,178,36,0.5)"; g.lineWidth = dpr; g.beginPath(); g.moveTo(px(t.px), pz(t.pz)); g.lineTo(px(ax), pz(az)); g.stroke(); g.fillStyle = "rgba(255,178,36,0.88)"; g.beginPath(); g.arc(px(ax), pz(az), 10 * dpr, 0, 7); g.fill(); }
-    $("elegida").textContent = S.demo ? "El visor se está enseñando solo" : elegida === OBJ ? S.obj.nombre + " · arrastra para moverlo, el punto naranja lo gira"
+    $("elegida").textContent = herrM ? herrM.nombre + (herrM.fase === 0 ? (herrM.puesto ? " · lleva el punto adonde empieza y toca para fijarlo" : " · toca o arrastra para poner el punto de inicio") : " · arrastra hasta donde acaba y suelta") : S.demo ? "El visor se está enseñando solo" : elegida === OBJ ? S.obj.nombre + " · arrastra para moverlo, el punto naranja lo gira"
       : ce ? ce.nom + (ce.gid ? " (" + (ce.gnom || "grupo") + ")" : "") + (ce.fija ? " · bloqueada" : " · arrastra para mover, el punto naranja gira")
       : S.cosas.length ? "Toca una figura para elegirla. Dos dedos mueven el plano." : enlazado ? "Sin figuras: pulsa Añadir" : "";
   }
@@ -291,6 +292,58 @@ function inicia() {
     const [a, b] = [...dedos.values()], [mx, my] = enLienzo((a.x + b.x) / 2, (a.y + b.y) / 2);
     arr = { tipo: "pellizco", d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, esc0: esc, x0: cx + (mx - lz.width / 2) / esc, z0: cz + (my - lz.height / 2) / esc }; aMano = true;
   }
+  // ---------- Construir desde el plano, como en el ordenador ----------
+  // Dedo mantenido en el suelo del plano: sale la ruleta alrededor; sin soltar se lleva el dedo a lo que se quiere, o se suelta y se toca.
+  // Con la herramienta cogida no se planta nada al tocar: el punto va con el dedo, un toque lo fija como inicio y después se arrastra hasta el final.
+  const RUL = [["pared", "Pared", "pared"], ["habitacion", "Habitación", "medida"], ["suelo", "Suelo", "plano"], ["fila", "Plazas", "plaza"], ["linea", "Línea", "medidas"], ["medida", "Medir", "medidas"], ["muro", "Muro bajo", "bordillo"], ["bordillo", "Bordillo", "bordillo"]];
+  const RECTOS = { habitacion: 1, suelo: 1 };
+  let herrM = null, rul = null, pulsaT = 0;
+  function cierraRul() { rul = null; $("rul").hidden = true; $("rul").textContent = ""; }
+  function abreRul(a) {
+    const R = 88, X = entre(a.cx0, R + 38, innerWidth - R - 38), Y = entre(a.cy0, R + 38, innerHeight - R - 38), caja = $("rul"); caja.textContent = ""; caja.hidden = false;
+    rul = { sobre: -1, pos: [], bs: [], punto: [a.x0, a.z0] }; const marca = document.createElement("i"); marca.style.left = a.cx0 + "px"; marca.style.top = a.cy0 + "px"; caja.append(marca);
+    RUL.forEach(([que, nom, ico], i) => { const an = -Math.PI / 2 + i * 2 * Math.PI / RUL.length, bx = X + R * Math.cos(an), by = Y + R * Math.sin(an), b = el("button", { type: "button", innerHTML: (icoDe(ico) || icoDe("pared")) + "<span>" + nom + "</span>" });
+      b.style.left = bx + "px"; b.style.top = by + "px"; b.addEventListener("click", () => eligeRul(i)); caja.append(b); rul.pos.push([bx, by]); rul.bs.push(b); });
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) { /* sin vibración */ }
+  }
+  function eligeRul(i) { const p = rul ? rul.punto : null, [que, nom] = RUL[i]; cierraRul(); empiezaHerr(que, nom, p); }
+  $("rul").addEventListener("pointerdown", (e) => { if (e.target === $("rul")) { e.preventDefault(); cierraRul(); } });
+  function empiezaHerr(que, nombre, p) {
+    if (!enlazado || S.demo) return; if (!grande()) planoGrande(true); if (elegida) elige(0);
+    herrM = { que, nombre, fase: 0, a: null, b: null, cur: p ? iman(p[0], p[1], null) : null, puesto: !!p }; $("herrSale").hidden = false; pinta();
+  }
+  function dejaHerrM() { herrM = null; $("herrSale").hidden = true; pinta(); }
+  $("herrSale").addEventListener("click", dejaHerrM);
+  function iman(x, z, desde) {                                       // el punto se pega a la esquina o a la mitad de una pared cercana; si no, a 5 cm y a los ángulos rectos
+    let m = null, md = Math.max(0.25, dedo() * 0.7);
+    for (const c of S.cosas) { if (c.oc || (c.id !== "pared" && c.id !== "bordillo")) continue; const L = (c.caja[2] - c.caja[0]) / 2, ux = Math.cos(c.g), uz = -Math.sin(c.g);
+      for (const s of [-1, 0, 1]) { const qx = c.x + ux * L * s, qz = c.z + uz * L * s, d = Math.hypot(qx - x, qz - z); if (d < md) { md = d; m = [qx, qz, s ? "esquina" : "mitad"]; } } }
+    if (m) return m;
+    let p = [Math.round(x * 20) / 20, Math.round(z * 20) / 20];
+    if (desde) { const dx = p[0] - desde[0], dz = p[1] - desde[1], L = Math.hypot(dx, dz), a = Math.atan2(dz, dx), q = Math.round(a / (Math.PI / 2)) * Math.PI / 2; if (L > 0.3 && Math.abs(a - q) < 0.07) p = [desde[0] + Math.cos(q) * L, desde[1] + Math.sin(q) * L, "recto"]; }
+    return p;
+  }
+  function terminaHerr() {
+    const h = herrM; if (!h || !h.a || !h.b) return; const dx = Math.abs(h.b[0] - h.a[0]), dz = Math.abs(h.b[1] - h.a[1]);
+    if (RECTOS[h.que] ? dx < 0.5 || dz < 0.5 : Math.hypot(dx, dz) < 0.2) { h.b = null; pinta(); return; }      // demasiado corto: se sigue con el inicio puesto
+    canal.manda({ t: "traza", que: h.que, a: [h.a[0], h.a[1]], b: [h.b[0], h.b[1]] }); dejaHerrM();
+  }
+  function tocaHerr(a, x, z, toque) {                                // al levantar el dedo con la herramienta cogida
+    const h = herrM; if (!h) return;
+    if (h.fase === 0) { if (!toque) return; if (!h.puesto) { h.cur = iman(x, z, null); h.puesto = true; } else { h.a = h.cur; h.fase = 1; h.b = null; } pinta(); return; }
+    if (toque) h.b = iman(x, z, RECTOS[h.que] ? null : h.a); terminaHerr();
+  }
+  function pintaHerrM() {
+    const h = herrM; if (!h) return; g.save(); g.strokeStyle = g.fillStyle = "#ffb224"; g.lineWidth = 2 * dpr; g.font = "600 " + 13 * dpr + "px system-ui, sans-serif"; g.textAlign = "center";
+    const cruz = (p) => { const X = px(p[0]), Y = pz(p[1]); g.beginPath(); g.arc(X, Y, 10 * dpr, 0, 7); g.moveTo(X - 17 * dpr, Y); g.lineTo(X + 17 * dpr, Y); g.moveTo(X, Y - 17 * dpr); g.lineTo(X, Y + 17 * dpr); g.stroke(); if (p[2]) g.fillText(p[2], X, Y - 22 * dpr); };
+    if (h.fase === 0) { if (h.cur) cruz(h.cur); }
+    else { const A = [px(h.a[0]), pz(h.a[1])]; g.beginPath(); g.arc(A[0], A[1], 6 * dpr, 0, 7); g.fill();
+      if (h.b) { const B = [px(h.b[0]), pz(h.b[1])], dx = h.b[0] - h.a[0], dz = h.b[1] - h.a[1], m = (v) => v.toFixed(2).replace(".", ",");
+        if (RECTOS[h.que]) { g.globalAlpha = 0.18; g.fillRect(A[0], A[1], B[0] - A[0], B[1] - A[1]); g.globalAlpha = 1; g.strokeRect(A[0], A[1], B[0] - A[0], B[1] - A[1]); g.fillText(m(Math.abs(dx)) + " × " + m(Math.abs(dz)) + " m", (A[0] + B[0]) / 2, (A[1] + B[1]) / 2 + 5 * dpr); }
+        else { g.lineWidth = 5 * dpr; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); g.lineWidth = 2 * dpr; g.fillText(m(Math.hypot(dx, dz)) + " m", (A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - 12 * dpr); }
+        cruz(h.b); } }
+    g.restore();
+  }
   function acaba() {                                                 // suelta lo que se estuviera arrastrando y manda su último valor
     if (!arr) return; const a = arr, t = performance.now() + 400; arr = null;
     if (a.tipo === "mueve" || a.tipo === "gira") { if (a.mov > 4) mandaMueve.ya(); for (const k of a.ks) mias.set(k, t); }
@@ -302,6 +355,7 @@ function inicia() {
     dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (dedos.size >= 2) { if (arr && arr.tipo !== "pellizco") acaba(); if (dedos.size === 2) pellizca(); return; }
     const [x, z] = aMetros(e.clientX, e.clientY), base = { id: e.pointerId, mov: 0, x0: x, z0: z, cx0: e.clientX, cy0: e.clientY, ks: [] };
+    if (herrM) { arr = Object.assign(base, { tipo: "herr" }); return; }      // con una herramienta de construir, el dedo lleva el punto
     if (enlazado && !S.demo) {
       const t = tirador(), c = tocada(x, z), ce = porK(elegida);
       // una figura pequeña que queda justo debajo del punto de giro de otra tiene preferencia: si no, no habría manera de cogerla
@@ -315,6 +369,7 @@ function inicia() {
       if (enCoche) { elige(OBJ); arr = Object.assign(base, { tipo: "coche", px: S.pose.x, pz: S.pose.z }); miaPose = Infinity; return; }
     }
     arr = Object.assign(base, { tipo: "plano" });                   // en el suelo: arrastrar desplaza el plano; un toque suelta lo elegido
+    clearTimeout(pulsaT); if (enlazado && !S.demo && grande()) { const a = arr; pulsaT = setTimeout(() => { if (arr === a && a.mov <= 6 && dedos.size === 1) { a.tipo = "rul"; abreRul(a); } }, 430); }      // dedo mantenido: la ruleta de construir
   });
   lz.addEventListener("pointermove", (e) => {
     const d = dedos.get(e.pointerId); if (!d) return; d.x = e.clientX; d.y = e.clientY;
@@ -324,6 +379,8 @@ function inicia() {
     }
     if (!arr || e.pointerId !== arr.id) return;
     arr.mov = Math.max(arr.mov, Math.hypot(e.clientX - arr.cx0, e.clientY - arr.cy0)); if (arr.mov <= 4) return;      // un toque que tiembla no mueve nada
+    if (arr.tipo === "rul") { let s = -1; if (rul && arr.mov > 10) rul.pos.forEach((p, i) => { if (Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 38) s = i; }); if (rul && s !== rul.sobre) { rul.sobre = s; rul.bs.forEach((b, i) => b.classList.toggle("sobre", i === s)); } return; }
+    if (arr.tipo === "herr") { const h = herrM; if (!h) return; const [hx, hz] = aMetros(e.clientX, e.clientY); if (h.fase === 0) { h.cur = iman(hx, hz, null); h.puesto = true; } else h.b = iman(hx, hz, RECTOS[h.que] ? null : h.a); pinta(); return; }
     if (arr.tipo === "plano") { const [u, w] = enLienzo(e.clientX, e.clientY); aMano = true; cx = arr.x0 - (u - lz.width / 2) / esc; cz = arr.z0 - (w - lz.height / 2) / esc; pinta(); return; }
     const [x, z] = aMetros(e.clientX, e.clientY);
     if (arr.tipo === "mueve") { for (const i of arr.ini) { const c = porK(i.k); if (c) { c.x = i.x + x - arr.x0; c.z = i.z + z - arr.z0; } } porMover = arr.ks; mandaMueve(); }
@@ -342,6 +399,9 @@ function inicia() {
       return;
     }
     if (!arr || e.pointerId !== arr.id) return;
+    clearTimeout(pulsaT);
+    if (arr.tipo === "rul") { const i = rul ? rul.sobre : -1; arr = null; if (i >= 0) eligeRul(i); pinta(); return; }      // sin elegir nada, la ruleta se queda para tocarla
+    if (arr.tipo === "herr") { const a = arr, [hx, hz] = aMetros(e.clientX, e.clientY); arr = null; if (e.type === "pointerup") tocaHerr(a, hx, hz, a.mov <= 6); pinta(); return; }
     if (arr.tipo === "plano" && arr.mov <= 4 && e.type === "pointerup") { if (elegida) elige(0); else planoGrande(false); }      // un toque en el suelo suelta lo elegido; otro más encoge el plano
     acaba();
   };
@@ -452,7 +512,7 @@ function inicia() {
       for (const d of por.get(pestana)) {
         const b = el("button", { type: "button", className: "ficha" }), u = imgDe(d), hueco = el("div", { className: "sinFoto" }), im = el("img", { alt: "" }); hueco.innerHTML = icoDe(OBRA[d.id] ? OBRA[d.id][1] : ico); im.dataset.id = d.id; if (u) { im.src = u; hueco.hidden = true; } else im.hidden = true;
         b.append(hueco, im, el("span", { textContent: OBRA[d.id] ? OBRA[d.id][0] : d.nombre })); if (d.medida) b.append(el("small", { textContent: d.medida }));
-        b.addEventListener("click", () => { canal.manda({ t: "pon", id: d.id, aqui: 1 }); cierraHoja(); }); reja.append(b);
+        b.addEventListener("click", () => { cierraHoja(); anade(d); }); reja.append(b);
       }
       cuerpo.append(reja); cuerpo.scrollTop = arriba ? 0 : y;
     };
@@ -682,9 +742,11 @@ function inicia() {
   const OBRA = { pared: ["Pared", "pared"], columna: ["Columna", "columna"], bordillo: ["Bordillo", "bordillo"], rampa: ["Rampa", "rampa"], plaza: ["Plaza", "plaza"], mueble: ["Bulto", "bulto"], techo: ["Techo", "techo"], tejado: ["Tejado", "techos"] };
   const CATS_FAN = [["construir", "Construir", "pared"], ["personas", "Personas", "personas"], ["vehiculos", "Vehículos", "vehiculos"], ["perros", "Perros", "perros"], ["maletas", "Maletas", "maletas"], ["bebe", "Bebé", "bebe"], ["calle", "Calle", "calle"], ["varios", "Cosas", "varios"], ["medida", "A medida", "medida"]];
   const JUNTA = { ninos: "personas", coches: "vehiculos" };
+  const TRAZA_DE = { pared: ["pared", "Pared"], bordillo: ["bordillo", "Bordillo"] };      // lo que se traza con el dedo en vez de plantarse
+  const anade = (d) => { if (TRAZA_DE[d.id]) empiezaHerr(TRAZA_DE[d.id][0], TRAZA_DE[d.id][1], null); else canal.manda({ t: "pon", id: d.id, aqui: 1 }); };
   function itemsMas() {
     const por = new Map(); for (const d of cat) { const k = OBRA[d.id] ? "construir" : JUNTA[d.cat] || d.cat; if (!por.has(k)) por.set(k, []); por.get(k).push(d); }
-    const hoja = (d, i) => ({ t: OBRA[d.id] ? OBRA[d.id][0] : d.nombre, i: OBRA[d.id] ? OBRA[d.id][1] : i, img: OBRA[d.id] ? "" : imgDe(d), h: () => canal.manda({ t: "pon", id: d.id, aqui: 1 }) });
+    const hoja = (d, i) => ({ t: OBRA[d.id] ? OBRA[d.id][0] : d.nombre, i: OBRA[d.id] ? OBRA[d.id][1] : i, img: OBRA[d.id] ? "" : imgDe(d), h: () => anade(d) });
     const l = [];
     for (const [k, nom, i] of CATS_FAN) { const lista = por.get(k); if (!lista || !lista.length) continue;
       l.push({ t: nom, i, sub: () => { const s = lista.slice(0, lista.length > 11 ? 10 : 11).map((d) => hoja(d, i)); if (lista.length > 11) s.push({ t: "Más…", i: "mas", h: () => abreAnade(k) }); return s; } }); }
@@ -730,5 +792,5 @@ function inicia() {
   for (const [id, i] of [["bIzq", "giraIzq"], ["bDer", "girar"], ["bCopia", "duplicar"], ["mInicio", "inicio"], ["mRetro", "retro"], ["mAvanza", "avanza"], ["mBucle", "bucle"], ["mQuita", "quitar"], ["cReb", "retro"], ["cGuarda", "guardar"], ["cSale", "quitar"], ["bTalla", "medidas"]]) $(id).innerHTML = icoDe(i);
   ponZoom(); botones(); pintaEstado(); pinta();
   canal = abreCanal({ sala, papel: "mando", via, recibe, estado: alEstado });
-  window.__mando = { fan: () => fan, itemsMas, itemsMenu, planoGrande, S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
+  window.__mando = { herr: () => herrM, rul: () => rul, empiezaHerr, fan: () => fan, itemsMas, itemsMenu, planoGrande, S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
 }

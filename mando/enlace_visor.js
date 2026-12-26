@@ -222,8 +222,13 @@ export function iniciaMando(v, opciones = {}) {
       (function tanda() { if (turno !== turnoMinis || !canal || !canal.enlazado()) return; const l = []; for (; i < ids.length && l.length < 6; i++) { const u = r.miniaturaDe(ids[i]); if (u && u.length < 60000) l.push([ids[i], u]); } if (l.length) canal.manda({ t: "minis", l }); if (i < ids.length) setTimeout(tanda, 90); })();
       return;
     }
+    if (m.t === "traza") {                                           // construir entre dos puntos marcados en el plano del mando
+      const ok = (p) => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && Math.abs(p[0]) <= 80 && Math.abs(p[1]) <= 80;
+      if (typeof m.que === "string" && ok(m.a) && ok(m.b) && r.trazaDesde && r.cosas.length < 120) r.trazaDesde(m.que, [+m.a[0], +m.a[1]], [+m.b[0], +m.b[1]]);
+      mandaEstado(); return;
+    }
     if (m.t === "talla") {                                           // cambiar el tamaño de una pieza desde el mando
-      const c = cosa(m.k); if (!c || c.fija || !tallaDe(c) || !puedeMover()) return; const o = c.opt, T = tallaDe(c), num = (x, a, b) => typeof x === "number" && isFinite(x) ? entre(x, a, b) : null;
+      const c = cosa(m.k); if (!c || c.fija || !tallaDe(c)) return; const o = c.opt, T = tallaDe(c), num = (x, a, b) => typeof x === "number" && isFinite(x) ? entre(x, a, b) : null;
       const a = num(m.a, 0.05, 30), f2 = num(m.f, 0.01, 30), h = num(m.h, 0.01, 12), y = num(m.y, 0, 12);
       if (a != null) o.ancho = a; if (f2 != null) o.fondo = f2; if (h != null && T.h != null) o.alto = h; if (y != null && T.y != null) c.y = y;
       r.construye(c); r.situa(c); mandaEstado(); return;
@@ -268,7 +273,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=11";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=12";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {
