@@ -6,12 +6,15 @@
 const ESTILO = `
 body.promo #ayuda, body.promo #direccion, body.promo #demoTexto, body.promo #demoBoton { display: none !important; }
 #promoRot { position: fixed; left: 60px; bottom: 138px; z-index: 60; pointer-events: none; max-width: 700px; }
-#promoRot.der { left: auto; right: 60px; }
+#promoRot.der { left: auto; right: 60px; max-width: 600px; } #promoRot.der .tit { font-size: 54px; } #promoRot.der .inf { font-size: 23px; }
+#promoRot.alta { bottom: 236px; }
+#promoRot::before { content: ""; position: absolute; inset: -70px -150px -70px -90px; z-index: -1; background: radial-gradient(ellipse at 35% 55%, rgba(8, 10, 13, 0.7), rgba(8, 10, 13, 0) 68%); opacity: 0; transition: opacity 0.4s; }
+#promoRot.entra::before { opacity: 1; }
 #promoRot .sec { display: inline-block; font: 600 21px var(--titulo); letter-spacing: 0.18em; text-transform: uppercase; color: #14171a; background: var(--acento); padding: 4px 13px 3px; border-radius: 4px; }
 #promoRot .tit { font: 600 64px/1.0 var(--titulo); color: #fff; margin-top: 10px; text-shadow: 0 2px 22px rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.6); text-wrap: balance; letter-spacing: 0.005em; }
 #promoRot .inf { display: inline-block; font: 500 25px/1.3 var(--cuerpo); color: #eef2f5; margin-top: 12px; background: rgba(16, 19, 22, 0.8); padding: 8px 15px 9px; border-left: 4px solid var(--acento); border-radius: 0 8px 8px 0; max-width: 640px; }
 #promoRot .inf.si { border-left-color: #3fd68a; } #promoRot .inf.no { border-left-color: #ff6b6b; }
-#promoRot > * { opacity: 0; transform: translateX(-34px); }
+#promoRot > * { position: relative; opacity: 0; transform: translateX(-34px); }
 #promoRot.entra > * { animation: promoEntra 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; } #promoRot.entra .tit { animation-delay: 0.07s; } #promoRot.entra .inf { animation-delay: 0.16s; }
 #promoRot .inf.cambia { animation: promoCambia 0.45s ease-out forwards; }
 @keyframes promoEntra { to { opacity: 1; transform: none; } }
@@ -31,7 +34,7 @@ body.promo #ayuda, body.promo #direccion, body.promo #demoTexto, body.promo #dem
 #promoCur span.ve { opacity: 1; }
 .promoOnda { position: fixed; z-index: 89; pointer-events: none; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid var(--acento); animation: promoOnda 0.5s ease-out forwards; }
 @keyframes promoOnda { to { transform: scale(4.2); opacity: 0; } }
-#promoTel { position: fixed; right: 54px; bottom: 132px; z-index: 65; width: 812px; height: 375px; transform-origin: 100% 100%; transform: translateY(560px) scale(1.12); transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); border: 13px solid #07090b; border-radius: 40px; box-shadow: 0 0 0 2px #2c333a, 0 24px 70px rgba(0, 0, 0, 0.7); background: #07090b; overflow: hidden; }
+#promoTel { position: fixed; right: 54px; bottom: 132px; z-index: 65; width: 812px; height: 375px; transform-origin: 100% 100%; transform: translateY(560px) scale(1.12); transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); border: 13px solid #07090b; border-radius: 40px; box-shadow: 0 0 0 2px #2c333a, 0 24px 70px rgba(0, 0, 0, 0.7); background: #07090b; overflow: hidden; box-sizing: content-box; }
 #promoTel.ve { transform: scale(1.12); } #promoTel iframe { width: 812px; height: 375px; border: 0; display: block; }`;
 
 export function iniciaPromo(v, api) {
@@ -77,7 +80,7 @@ export function iniciaPromo(v, api) {
   const pone = (id, x, z, giro, opt) => { const r = R(), c = r.pon(id); if (opt) { Object.assign(c.opt, opt); r.construye(c); } c.x = x; c.z = z; if (giro != null) c.giro = giro; c.y = 0; r.situa(c); return c; };
   const escenario = (k) => { const b = document.querySelector('[data-escenario="' + k + '"]'); if (b) b.click(); };
   const ancha = () => R().colocaCoche(0, 0, 0, true);                // sin nada montado la vista no se aleja del coche: así se le da sitio para mirar a un lado
-  const resumen = (t) => String(t || "").split(" También")[0].split(" (los retrovisores")[0].trim();
+  const resumen = (t) => String(t || "").split(" También")[0].split(". ").slice(0, 2).join(". ").replace(/\.?$/, ".");      // las dos primeras frases: si entra y cómo
 
   // ---------- las tomas ----------
   const TOMAS = [];
@@ -130,20 +133,20 @@ export function iniciaPromo(v, api) {
   toma("editor", async () => {
     const r = R(); ancha(); await d.mira(90, 52, 4.4, 0.8, 0.2, [-1.2, -5.0]); await espera(1.0);
     marca("tar_editor", 1); tarjeta("El editor", "Monta tu sitio en un minuto", "Paredes, columnas, suelos y plazas. Con medidas en vivo."); await espera(2.7); tarjetaFuera(); await espera(0.4);
-    marca("pared", 1); rot("Editor", "Clic derecho y a construir", "La ruleta sale donde está el cursor: pared, habitación, bordillo, piezas, plazas, techos, suelo.");
+    marca("pared", 1.15); rot("Editor", "Clic derecho y a construir", "La ruleta sale donde está el cursor: pared, habitación, bordillo, piezas, plazas, techos, suelo.");
     await ruleta(-3.5, -9.5, 0.8); await espera(0.5); await sector(0, 0.4); await aSuelo(6.5, -9.5, 1.3); await clic();
     await clic(); await aSuelo(6.5, -3.5, 1.0); await clic(); esc(); r.elige(null); await espera(0.3);      // suelta la pared: elegida, su aro se llevaría el clic siguiente
-    marca("habitacion", 1); rot("Editor", "Habitaciones y suelos, de un trazo", "De esquina a esquina, con la medida a la vista y un imán que encaja las piezas.");
+    marca("habitacion", 1.25); rot("Editor", "Habitaciones y suelos, de un trazo", "De esquina a esquina, con la medida a la vista y un imán que encaja las piezas.");
     await ruleta(-3, -8.8, 0.6); await sector(1); await aSuelo(1, -4.6, 1.1); await clic(); esc(); r.elige(null);
     await ruleta(1.8, -8.8, 0.5); await sector(6); await aSuelo(6, -4, 1.0); await clic(); esc(); r.elige(null); await espera(0.3);
-    marca("piezas", 1); rot("Editor", "Columnas, rampas, techos…", "Y sobre una pieza, la ruleta cambia: duplicar, girar, medir, bloquear o borrar.");
+    marca("piezas", 1.25); rot("Editor", "Columnas, rampas, techos…", "Y sobre una pieza, la ruleta cambia: duplicar, girar, medir, bloquear o borrar.");
     await ruleta(3.9, -6.4, 0.5); await sector(3); await sector(0); await espera(0.4);
     const col = r.cosas[r.cosas.length - 1]; if (col) { const p = pant(col.x, col.z, 1.0); await ruletaEn(p[0], p[1], 0.4); await espera(0.5); await sector(0, 0.4); r.elige(null); await espera(0.7); }
     corte(); vacia(); rot(); curEl.hidden = true;
   });
   toma("plazas", async () => {
-    const r = R(); ancha(); await d.mira(90, 54, 5.2, 0.8, 0.2, [-1.5, -10]); for (const id of ["glb_megane2", "glb_fiat500", "glb_tesla3", "glb_qashqai", "glb_transit"]) { const c = pone(id, 40, 40, 0); await espera(0.5); r.quita(c); } await espera(1.5);      // se cargan los modelos antes
-    marca("plazas", 1); rot("Editor", "Un aparcamiento, arrastrando una línea", "Va contando las plazas mientras arrastras.");
+    const r = R(); ancha(); await d.mira(90, 54, 5.6, 0.8, 0.2, [-5, -10]); for (const id of ["glb_megane2", "glb_fiat500", "glb_tesla3", "glb_qashqai", "glb_transit"]) { const c = pone(id, 40, 40, 0); await espera(0.5); r.quita(c); } await espera(1.5);      // se cargan los modelos antes
+    rotEl.classList.add("alta"); marca("plazas", 1.3); rot("Editor", "Un aparcamiento, arrastrando una línea", "Va contando las plazas mientras arrastras.");
     await ruleta(10, -4, 0.8); await sector(4, 0.35); await sector(0, 0.35); await aSuelo(-10, -4, 1.6); await espera(0.4);
     rotInfo("En batería, en espiga o en línea: la rueda del ratón cambia el ángulo."); const rueda = (dy) => lienzo.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy, clientX: cx, clientY: cy }));
     rueda(100); mueve(); await espera(0.8); rueda(100); mueve(); await espera(0.8); rueda(-100); rueda(-100); mueve(); await espera(0.6); await clic(); esc(); await espera(0.3);
@@ -159,13 +162,13 @@ export function iniciaPromo(v, api) {
     marca(nombre, vel); if (ver) rotInfo(resumen(ver.texto), ver.ok ? "si" : "no"); if (alAcabar) alAcabar(ver); await espera(0.6); await hastaQue(() => !r.reproduciendo(), 60); await espera(vel > 1 ? 1.6 : 0.4); return ver;
   };
   toma("calculo", async () => {
-    const r = R(); ladoRot(true); garaje(2.6); await d.mira(-72, 56, 3.3, 0.8, 0.2, [3.6, 1.2]); await espera(1.0);
+    const r = R(); rotEl.classList.remove("alta"); ladoRot(true); garaje(2.6); await d.mira(-72, 56, 3.3, 0.8, 0.2, [3.6, 1.2]); await espera(1.0);
     marca("tar_calc", 1); tarjeta("El cálculo", "¿Entra en tu garaje?", "Con lo que has montado, calcula la mejor maniobra. Y si roza, no la da por buena."); await espera(2.9); tarjetaFuera(); await espera(0.4);
     marca("calc_pide", 1); rot("Cálculo", "¿Entra? Un botón y lo calcula", "Puerta de 2,60 m, garaje de 3,10 × 5,20 m y una calle de 6 m."); await espera(0.8);
     await calcula("calc_ruta", 2.5);
     corte(); r.quitaManiobra(); r.memorias().length = 0; pone("mujer", 3.3, 0.35, 0); pone("hombre", 6.6, -1.7, 0); pone("perro_labrador", 5.2, -2.6, 0); r.elige(null); await espera(0.8);
     marca("peatones_pide", 1); rot("Cálculo", "Personas, columnas, coches: todo cuenta", "Dos peatones y un perro en medio de la maniobra."); await espera(1.0);
-    await calcula("peatones_ruta", 2.5);
+    await calcula("peatones_ruta", 4);
     corte(); r.quitaManiobra(); r.memorias().length = 0; for (const c of r.cosas.filter((c) => ["mujer", "hombre", "perro_labrador"].includes(c.def.id))) r.quita(c); garaje(1.85); await d.mira(-80, 50, 2.6, 0.6, 0.2, [4.2, 1.4]); await espera(0.8);
     marca("noentra_pide", 1); rot("Cálculo", "Y si no entra, lo dice", "La misma plaza, con una puerta de 1,85 m."); await espera(0.9);
     await calcula("noentra", 1); await espera(2.2);
@@ -208,13 +211,14 @@ export function iniciaPromo(v, api) {
     await espera(0.7); pon(d1, 190, 215); toca(tq, "pointerdown", 1, 190, 215); pon(d2, 610, 190); toca(tq, "pointerdown", 2, 610, 190);
     await Promise.all([desliza(tq, d1, 1, 190, 215, 300, 150, 2.2), desliza(tq, d2, 2, 610, 190, 500, 215, 2.2)]); await Promise.all([desliza(tq, d1, 1, 300, 150, 170, 190, 1.8), desliza(tq, d2, 2, 500, 215, 640, 170, 1.8)]);
     toca(tq, "pointerup", 1, 170, 190); toca(tq, "pointerup", 2, 640, 170); d1.style.opacity = 0; d2.style.opacity = 0; await espera(0.4);
+    corte(); await d.mira(-40, 32, 2.9, 0.5, 0.25, [0, -2.7]); await espera(0.4);
     marca("movil_mas", 1); rot("Móvil", "Añadir cosas con un dedo", "Se mantiene el «+», se desliza por las burbujas y se suelta.");
     const bMas = fd.getElementById("bMas"), rb = bMas.getBoundingClientRect(), bx = rb.left + rb.width / 2, by = rb.top + rb.height / 2; d1.style.opacity = 1; pon(d1, bx, by); toca(bMas, "pointerdown", 1, bx, by); await espera(0.7);
     let fan = fw.__mando.fan(), it = fan && fan.pos.find((p) => p.it.t === "Vehículos");
     if (it) { await desliza(bMas, d1, 1, bx, by, it.x, it.y, 0.16); await espera(0.9); fan = fw.__mando.fan(); const hoja = fan && (fan.pos.find((p) => /Mégane II/.test(p.it.t)) || fan.pos.find((p) => p.it.img));
       if (hoja) { await desliza(bMas, d1, 1, it.x, it.y, (it.x + hoja.x) / 2 + 20, (it.y + hoja.y) / 2 + 20, 0.12); await desliza(bMas, d1, 1, (it.x + hoja.x) / 2 + 20, (it.y + hoja.y) / 2 + 20, hoja.x, hoja.y, 0.14); await espera(0.7); toca(bMas, "pointerup", 1, hoja.x, hoja.y); } else toca(bMas, "pointercancel", 1, it.x, it.y); }
     else toca(bMas, "pointercancel", 1, bx, by);
-    d1.style.opacity = 0; await espera(2.4);
+    d1.style.opacity = 0; await espera(0.8); await d.mira(-40, 32, 3.3, 1.0, 0.25, [-1.4, -4.4]); await espera(0.7);      // lo añadido cae en el centro de la vista, medio tapado por el teléfono: se aparta la vista para verlo entero
     marca("movil_plano", 1); rot("Móvil", "Y el plano, a pantalla completa", "Se toca, se agranda y se trabaja dentro: mover, girar, duplicar."); await espera(0.9); fw.__mando.planoGrande(true); await espera(2.2); fw.__mando.planoGrande(false); await espera(0.5);
     corte(); tel.classList.remove("ve"); await espera(0.7); tel.remove(); mv.para(); vacia(); rot();
   });
