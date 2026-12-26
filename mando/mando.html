@@ -72,6 +72,7 @@ body:not(.planoGrande) #elegida, body:not(.planoGrande) #bEncuadra, body:not(.pl
 #rul button.sobre { border-color: var(--acento); color: var(--acento); transform: translate(-50%, -50%) scale(1.14); }
 #rul i { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid var(--acento); pointer-events: none; }
 #lupa { position: fixed; z-index: 70; width: 132px; height: 132px; border-radius: 50%; border: 2px solid var(--acento); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55); pointer-events: none; background: #1b1f23; }
+input.medida { flex: 1; min-width: 0; font-size: 18px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--linea); background: #14171a; color: inherit; }
 #herrSale { border-color: var(--acento) !important; color: var(--acento); }
 #planoBot { position: absolute; left: 6px; top: 6px; display: flex; gap: 6px; }
 #planoBot button { min-height: 34px; padding: 3px 11px; font-size: 13px; border-radius: 999px; background: rgba(35, 40, 45, 0.92); white-space: nowrap; }
@@ -206,7 +207,7 @@ body.sinSala #estado { display: none; }
 <div id="plano">
   <canvas id="lz"></canvas>
   <div id="elegida"></div>
-  <div id="planoBot"><button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button><button type="button" id="bSigue" title="El plano sigue a la bola (de lado enseña el alzado) o se queda fijo desde arriba">Sigue a la bola</button><button type="button" id="bEncuadra" hidden>Encuadrar</button><button type="button" id="herrSale" hidden>✕ Dejar</button></div>
+  <div id="planoBot"><button type="button" id="bPlano" aria-label="Agrandar o encoger el plano">⤢</button><button type="button" id="bSigue" title="El plano sigue a la bola (de lado enseña el alzado) o se queda fijo desde arriba">Sigue a la bola</button><button type="button" id="bEncuadra" hidden>Encuadrar</button><button type="button" id="herrMide" hidden>Medida</button><button type="button" id="herrSale" hidden>✕ Dejar</button></div>
   <div id="planoTapa"></div>
 </div>
 <div id="rul" hidden></div>
@@ -240,6 +241,6 @@ body.sinSala #estado { display: none; }
   <button type="button" id="bApp" hidden>Pantalla completa y aplicación</button>
 </div></div>
 <div id="escaner" hidden><video playsinline muted></video><div class="marco"></div><p>Apunta al QR de la pantalla del ordenador</p><button type="button" id="bEscCierra">Cancelar</button></div>
-<script type="module" src="mando.js?v=20"></script>
+<script type="module" src="mando.js?v=21"></script>
 </body>
 </html>
