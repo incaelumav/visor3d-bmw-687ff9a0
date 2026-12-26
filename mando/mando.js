@@ -155,6 +155,20 @@ function inicia() {
   let cerrojo = null; const luz = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible" && (!cerrojo || cerrojo.released)) cerrojo = await navigator.wakeLock.request("screen"); } catch (err) { /* el navegador no deja: no pasa nada */ } };
   document.addEventListener("visibilitychange", () => { if (enlazado) luz(); pinta(); });
 
+  // LA MISMA APLICACIÓN PARA TODOS LOS VISORES (pedido por Jonathan el 26/12). Si la pantalla enlazada es la de otro visor que tiene su propio mando
+  // (el de educación vial), ese visor lo dice en su estado (campo "mando": la dirección de su página) y aquí se abre ese mando dentro, a pantalla
+  // entera y con su menú; este se retira. Solo entre páginas de esta misma web. El otro mando hace lo mismo al revés (visor\autoescuela\mando_movil.plantilla.js).
+  let otroAbierto = false;
+  function abreOtroMando(dir) {
+    if (otroAbierto) return; let u; try { u = new URL(dir, location.href); } catch (err) { return; }
+    if (u.origin !== location.origin || u.pathname === location.pathname || !/\/mando\.html$/.test(u.pathname)) return;
+    const cola = "?sala=" + sala + (via === "bc" ? "&via=bc" : "");
+    if (window.top !== window) { try { window.top.location.replace(window.top.location.pathname + cola + "&v=" + Date.now()); } catch (err) { /* marco ajeno */ } return; }      // ya voy dentro del otro mando: que vuelva a ser él
+    otroAbierto = true; try { canal.cierra(); } catch (err) { /* ya estaba cerrado */ }
+    u.search = cola + "&v=" + Date.now();
+    const f = el("iframe", { src: u.href, allow: "camera; fullscreen; screen-wake-lock; clipboard-read; clipboard-write; geolocation", title: "Mando" });
+    f.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647;background:#14171a"; document.body.append(f);
+  }
   function recibe(m) {
     if (m.t === "pong") { const t0 = ecos.get(m.n); if (t0) { ida = performance.now() - t0; ecos.delete(m.n); pintaEstado(); } return; }
     if (m.t === "cat") { cat = Array.isArray(m.l) ? m.l : []; versionVisor = m.v; if (hojaViva === "anade") abreAnade(); if (fan && !fan.gesto) cierraFan(); minisPedidas = minis.size > 0; return; }
@@ -169,6 +183,7 @@ function inicia() {
       if (hay) { botones(); pinta(); } return;
     }
     if (m.t === "estado") {
+      if (typeof m.mando === "string") { abreOtroMando(m.mando); return; }      // es el visor de educación vial: su mando, aquí dentro
       const ahora = performance.now(), antes = new Map(S.cosas.map((c) => [c.k, c]));      // lo que estoy arrastrando (o acabo de soltar) manda aquí: no dejo que me lo pise un eco atrasado
       S.obj = m.obj || S.obj; S.frente = m.frente ?? S.frente; S.lim = m.lim || S.lim; S.puede = m.puede || {}; S.man = m.man || S.man; S.apar = m.apar || ""; S.cuad = m.cuad; S.med = m.med; S.demo = m.demo; S.libre = m.libre; S.cond = m.cond ? 1 : 0; S.bot = Array.isArray(m.bot) ? m.bot : []; S.sim = m.sim ? 1 : 0; S.mem = Array.isArray(m.mem) ? m.mem : []; S.cotas = Array.isArray(m.cotas) ? m.cotas : []; S.malla = m.malla || null;
       { const antes = S.ver ? S.ver.texto : "", calcAntes = S.calc, primera = S.ver === undefined; S.ver = m.ver || null; S.calc = m.calc ? 1 : 0;      // lo que dice el visor al calcular cómo aparcar o al acabar una grabación
