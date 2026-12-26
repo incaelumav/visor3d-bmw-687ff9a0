@@ -1239,7 +1239,7 @@ export async function iniciaReferencias(v) {
       const y0 = yDe(c) + Math.min(0, b.min.y); return { u0: a, u1: z, y0, y1: Math.max(y0 + 0.02, yDe(c) + b.max.y), d: c.x * A.si + c.z * A.co, cae: si * A.co - co * A.si }; };
     const altoO = OBJ.alto || 1.45, dO = Math.hypot(OBJ.largo, OBJ.ancho) / 2, uO = pose.x * A.co - pose.z * A.si, yO = pose.y || 0; let u0 = uO - dO, u1 = uO + dO, alto = Math.max(3, yO + altoO + 0.5);
     const cajas = cosas.filter((c) => !c.oculta && !c.previa && !c.def.suelo && !esPintura(c)).map((c) => [c, cajaDe(c)]); for (const [, b] of cajas) { u0 = Math.min(u0, b.u0); u1 = Math.max(u1, b.u1); alto = Math.max(alto, b.y1 + 0.5); }
-    const suelo = H - 46, e2 = Math.min((W - 90) / (u1 - u0 + 1), (suelo - 50) / alto), cu = (u0 + u1) / 2, U = (u) => W / 2 + (u - cu) * e2, Vy = (y) => suelo - y * e2; geoAlzP = { U, Vy, cajas };
+    const quieto = arrAlz && geoAlzP, suelo = H - 46, e2 = quieto ? geoAlzP.e2 : Math.min((W - 90) / (u1 - u0 + 1), (suelo - 50) / alto), cu = quieto ? geoAlzP.cu : (u0 + u1) / 2, U = (u) => W / 2 + (u - cu) * e2, Vy = (y) => suelo - y * e2; geoAlzP = { U, Vy, cajas, e2, cu };      // mientras se arrastra no se reencuadra
     g.save(); g.strokeStyle = tinte; g.fillStyle = tinte; g.globalAlpha = 0.95; g.lineWidth = 3; g.beginPath(); g.moveTo(0, suelo); g.lineTo(W, suelo); g.stroke();
     g.font = "600 17px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "alphabetic"; g.globalAlpha = 0.5; g.lineWidth = 1.5; g.beginPath(); for (let y = 1; Vy(y) > 40; y++) { g.moveTo(0, Vy(y)); g.lineTo(W, Vy(y)); g.fillText(y + " m", 8, Vy(y) - 5); } g.stroke(); g.globalAlpha = 1;
     { const co = Math.cos(pose.g), si = Math.sin(pose.g), wO = (Math.abs(co * A.co + si * A.si) * OBJ.largo + Math.abs(si * A.co - co * A.si) * OBJ.ancho) * e2;      // el objeto escaneado
@@ -1250,17 +1250,32 @@ export async function iniciaReferencias(v) {
       else if (fig === "tejado" && Math.abs(b.cae) > 0.5) { g.moveTo(X0, Y0); g.lineTo(X1, Y0); g.lineTo((X0 + X1) / 2, Y1); g.closePath(); }
       else g.rect(X0, Y1, Math.max(X1 - X0, 4), Math.max(Y0 - Y1, 4));
       g.fillStyle = col; g.globalAlpha = 0.33; g.fill(); g.globalAlpha = 1; g.strokeStyle = es ? "#ffffff" : col; g.lineWidth = es ? 4 : 2; g.stroke();
+      if (es && sel.length === 1 && estiraAlz(c)) { g.fillStyle = "#ffb224"; g.beginPath(); g.roundRect((X0 + X1) / 2 - 26, Y1 - 6, 52, 12, 6); g.fill(); }      // la barra de la altura
     }
     const c1 = sel.length === 1 ? sel[0] : null, b1 = c1 && cajas.find((q) => q[0] === c1), m = (x) => x >= 1 ? num(x, 2) + " m" : Math.round(x * 100) + " cm";
-    const tx = "Alzado " + A.nombre + (b1 ? " · " + c1.def.nombre + " · alto " + m(b1[1].y1 - b1[1].y0) + (b1[1].y0 > 0.005 ? " · a " + m(b1[1].y0) + " del suelo" : "") : "");
+    const tx = "Alzado " + A.nombre + (b1 ? " · " + c1.def.nombre + " · alto " + m(b1[1].y1 - b1[1].y0) + (b1[1].y0 > 0.005 ? " · a " + m(b1[1].y0) + " del suelo" : "") + (estiraAlz(c1) ? " · la barra naranja estira la altura" : "") : " · clic para elegir, arrastrar para mover");
     g.font = "700 22px system-ui, sans-serif"; { const an = g.measureText(tx).width; if (an > W - 24) g.font = "700 " + Math.max(13, Math.floor(22 * (W - 24) / an)) + "px system-ui, sans-serif"; }      // que el rótulo quepa entero
     g.textAlign = "left"; g.textBaseline = "top"; g.lineWidth = 5; g.strokeStyle = "rgba(20,23,26,0.9)"; g.strokeText(tx, 12, 12); g.fillStyle = tinte; g.fillText(tx, 12, 12); g.restore();
     return true;
   }
-  function tocaAlzadoP(e) {                                         // en el alzado, un clic elige lo que hay debajo (lo más pequeño, si hay varias cosas)
-    const G = geoAlzP; if (!G) return; const r = lienzoPlano.getBoundingClientRect(), k = lienzoPlano.width / r.width, u = (e.clientX - r.left) * k, w = (e.clientY - r.top) * k, mg = 10; let mejor = null, am = 1e12;
-    for (const [c, b] of G.cajas) { if (c.bloqueada) continue; const X0 = G.U(b.u0) - mg, X1 = G.U(b.u1) + mg, Y1 = G.Vy(b.y1) - mg, Y0 = G.Vy(b.y0) + mg; if (u < X0 || u > X1 || w < Y1 || w > Y0) continue; const a = (X1 - X0) * (Y0 - Y1); if (a < am) { am = a; mejor = c; } }
-    elige(mejor, e.shiftKey || e.ctrlKey); pintaPlano();
+  // En el alzado: un clic elige; arrastrar de lado mueve a lo largo; arrastrar hacia arriba sube del suelo (lo que es a medida); la barra naranja estira la altura.
+  let arrAlz = null;
+  const estiraAlz = (c) => !c.fija && (c.def.aMedida || ["pared", "bordillo", "columna", "rampa", "suelo_pieza"].includes(c.def.id)) && typeof c.opt.ancho === "number" && typeof c.opt.alto === "number";
+  const enAlz = (e) => { const r = lienzoPlano.getBoundingClientRect(), k = lienzoPlano.width / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
+  function tocaAlzadoP(e) {
+    const G = geoAlzP; if (!G) return; const [u, w] = enAlz(e), mg = 10, c1 = sel.length === 1 ? sel[0] : null; let mejor = null, am = 1e12;
+    const coge = () => { try { lienzoPlano.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } };
+    if (c1 && estiraAlz(c1)) { const b = (G.cajas.find((q) => q[0] === c1) || [])[1]; if (b && Math.abs(u - (G.U(b.u0) + G.U(b.u1)) / 2) < 42 && Math.abs(w - G.Vy(b.y1)) < 22) { arrAlz = { tipo: "alto", c: c1, h0: c1.opt.alto, w0: w }; coge(); return; } }
+    for (const [c, b] of G.cajas) { const X0 = G.U(b.u0) - mg, X1 = G.U(b.u1) + mg, Y1 = G.Vy(b.y1) - mg, Y0 = G.Vy(b.y0) + mg; if (u < X0 || u > X1 || w < Y1 || w > Y0) continue; const a = (X1 - X0) * (Y0 - Y1); if (a < am) { am = a; mejor = c; } }
+    elige(mejor, e.shiftKey || e.ctrlKey); pintaPlano(); if (!mejor || mejor.fija || e.shiftKey || e.ctrlKey) return;
+    arrAlz = { tipo: "mueve", c: mejor, u0: u, w0: w, x0: mejor.x, z0: mejor.z, y0: mejor.y, eje: "" }; coge();
+  }
+  function mueveAlzadoP(e) {
+    const a = arrAlz, G = geoAlzP, A = alzP; if (!a || !G || !A) return; const [u, w] = enAlz(e), c = a.c, r5 = (x) => e.altKey || !iman ? Math.round(x * 100) / 100 : Math.round(x * 20) / 20;
+    if (a.tipo === "alto") { const h = Math.max(0.05, Math.min(12, r5(a.h0 + (a.w0 - w) / G.e2))); if (h !== c.opt.alto) { c.opt.alto = h; construye(c); situa(c); etiquetaDe(c); } pintaPlano(); pide(); return; }
+    if (!a.eje) { if (Math.hypot(u - a.u0, w - a.w0) < 8) return; a.eje = Math.abs(u - a.u0) >= Math.abs(w - a.w0) || !c.def.aMedida ? "u" : "y"; }      // se queda con la primera dirección: de lado o hacia arriba
+    if (a.eje === "u") { const du = r5((u - a.u0) / G.e2); c.x = a.x0 + du * A.co; c.z = a.z0 - du * A.si; } else c.y = Math.max(0, r5(a.y0 + (a.w0 - w) / G.e2));
+    situa(c); pintaPlano(); pide();
   }
   function pintaPlano() {
     if (pintaAlzadoP()) return;
@@ -1428,7 +1443,7 @@ export async function iniciaReferencias(v) {
     arrPlano = { x0: x, z0: z, ini: sel.filter((o) => !o.fija).map((o) => [o, o.x, o.z]) };
   });
   lienzoPlano.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
-  lienzoPlano.addEventListener("pointermove", (e) => { if (!arrPlano) return;
+  lienzoPlano.addEventListener("pointermove", (e) => { if (arrAlz) { mueveAlzadoP(e); return; } if (!arrPlano) return;
     if (arrPlano.pan) { const p = arrPlano.pan, r = lienzoPlano.getBoundingClientRect(), k = lienzoPlano.width / r.width / planoEsc, dx = (e.clientX - p.x) * k, dz = (e.clientY - p.y) * k; planoC = [p.c[0] - dx, p.c[1] - dz]; planoDes = [p.d[0] - dx, p.d[1] - dz]; pintaPlano(); return; }
     const [x, z] = aPlano(e); if (arrPlano.traza) { arrPlano.fin = encaja(x, z, dibuja && !dibuja[2] ? arrPlano.traza : null); pintaTrazo(); return; } if (arrPlano.extremo) { const { o, fijo } = arrPlano.extremo, p = encaja(x, z, fijo, [o]), L = Math.hypot(p[0] - fijo[0], p[1] - fijo[1]); if (L >= 0.2) { o.opt.ancho = L; o.x = (p[0] + fijo[0]) / 2; o.z = (p[1] + fijo[1]) / 2; o.giro = Math.atan2(-(p[1] - fijo[1]), p[0] - fijo[0]); construye(o); situa(o); etiquetaDe(o); } return; }
     if (arrPlano.giraCoche) { if (Math.hypot(x - pose.x, z - pose.z) > 0.05) { const G = arrPlano; let d = Math.atan2(-(z - pose.z), x - pose.x) - (G.libre == null ? pose.g : G.libre); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; colocaCoche(pose.x, pose.z, Math.round((pose.g + imanCuartos(G, d, pose.g, e.altKey)) * 180 / Math.PI), true); } return; }
@@ -1439,6 +1454,7 @@ export async function iniciaReferencias(v) {
     (function paso() { const u = Math.min(1, (performance.now() - ini) / 450), k = u * u * (3 - 2 * u); mandos.target.copy(t0).addScaledVector(d, k); camara.position.copy(c0).addScaledVector(d, k); mandos.update(); pide(); if (u < 1) requestAnimationFrame(paso); })();
   }
   const sueltaPlano = (e) => {
+    if (arrAlz) { arrAlz = null; pintaPanel(); pintaPlano(); return; }
     if (arrPlano && arrPlano.pan && e && e.type === "pointerup" && e.button === 0 && Math.hypot(e.clientX - arrPlano.pan.x, e.clientY - arrPlano.pan.y) < 5) { const [x, z] = aPlano(e); viajaA(x, z); }
     if (arrPlano && arrPlano.traza && dibuja) {                     // al soltar, el trazo se vuelve una pared de verdad
       const a = arrPlano.traza, b = arrPlano.fin, largo = Math.hypot(b[0] - a[0], b[1] - a[1]), antes0 = callado, dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2;
