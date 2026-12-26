@@ -44,8 +44,9 @@ export const COSAS = [
   { id: "carrito", cat: "bebe", nombre: "Carrito de bebé", medida: "60 × 93 × 105 cm", forma: "carrito", opt: { ancho: 0.6, fondo: 0.93, alto: 1.05 }, nota: "Bugaboo Fox 5 desplegado." },
   // Calle
   { id: "plaza", cat: "calle", nombre: "Plaza de aparcamiento", medida: "2,50 × 4,50 m", forma: "plaza", suelo: true, opt: { ancho: 2.5, fondo: 4.5 }, nota: "Plaza de garaje para coche mediano (Plan General de Madrid). En la calle, en batería, el mínimo es 2,40 × 4,50." },
+  { id: "plaza_paso", cat: "calle", nombre: "Plaza de dos rayas", medida: "2,50 × 4,50 m", forma: "plaza", suelo: true, opt: { ancho: 2.5, fondo: 4.5, abierta: true }, nota: "Solo las dos rayas de los lados: se entra y se sale por delante o por detrás." },
   { id: "plaza_grande", cat: "calle", nombre: "Plaza grande", medida: "2,50 × 5,00 m", forma: "plaza", suelo: true, opt: { ancho: 2.5, fondo: 5.0 }, nota: "Plaza de garaje para coche grande (Plan General de Madrid)." },
-  { id: "plaza_linea", cat: "calle", nombre: "Plaza en línea", medida: "2,20 × 5,00 m", forma: "plaza", suelo: true, opt: { ancho: 2.2, fondo: 5.0 }, nota: "Aparcamiento en línea en la calle (mínimo habitual 2,20 × 4,50)." },
+  { id: "plaza_linea", cat: "calle", nombre: "Plaza en línea", medida: "5,00 × 2,20 m", forma: "plaza", suelo: true, opt: { ancho: 5.0, fondo: 2.2 }, nota: "Aparcamiento en línea en la calle (mínimo habitual 2,20 × 4,50)." },
   { id: "plaza_pmr", cat: "calle", nombre: "Plaza movilidad reducida", medida: "2,20 + 1,50 × 5,00 m", forma: "plaza", suelo: true, opt: { ancho: 2.2, fondo: 5.0, pasillo: 1.5 }, nota: "Orden TMA/851/2021: 5,00 × 2,20 m más una franja lateral de 1,50 m." },
   // Vehículos grandes y motos: medidas típicas de cada clase (no de un modelo concreto) y máximos legales de ancho y largo
   { id: "scooter", cat: "vehiculos", nombre: "Scooter 125", medida: "1,94 × 0,74 × 1,11 m", forma: "vehiculo", vehiculo: true, opt: { tipo: "scooter", largo: 1.94, ancho: 0.74, alto: 1.11, color: "#c9ced3" } },

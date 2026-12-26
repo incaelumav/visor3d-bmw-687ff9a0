@@ -413,7 +413,7 @@ export async function iniciaReferencias(v) {
   function plaza(o) {                                             // plaza de aparcamiento pintada en el suelo
     const g = new THREE.Group(), w = o.ancho, d = o.fondo, t = 0.1, bl = new THREE.MeshBasicMaterial({ color: "#eef1f3" }), y = YS + 0.006;
     const raya = (ww, dd, x, z, m = bl) => { const r = new THREE.Mesh(new THREE.PlaneGeometry(ww, dd), m); r.rotation.x = -Math.PI / 2; r.position.set(x, y, z); g.add(r); };
-    raya(t, d, -w / 2, 0); raya(t, d, w / 2, 0); raya(w + t, t, 0, -d / 2);
+    raya(t, d, -w / 2, 0); raya(t, d, w / 2, 0); if (!o.abierta) raya(w + t, t, 0, -d / 2);      // una U: se entra por el lado sin raya. La «abierta» solo lleva las dos de los lados
     if (o.pasillo) { const az = new THREE.MeshBasicMaterial({ color: "#3f7fd0" }); raya(t, d, w / 2 + o.pasillo, 0); raya(o.pasillo, t, w / 2 + o.pasillo / 2, -d / 2); for (let i = 0; i < 9; i++) raya(o.pasillo - 0.25, 0.08, w / 2 + o.pasillo / 2, -d / 2 + 0.5 + i * (d - 0.6) / 9, az); }
     return g;
   }
@@ -1847,7 +1847,7 @@ export async function iniciaReferencias(v) {
   }
 
   // ---------- Calcular la mejor manera de aparcar: de donde está el coche a una plaza, esquivando lo que hay ----------
-  function metaDe(pl) { const r = rectDe(pl), largoZ = r.hy >= r.hx; return { x: r.cx, z: r.cy, g: largoZ ? pl.giro - Math.PI / 2 : pl.giro }; }      // el coche, centrado en la plaza y a lo largo de ella
+  function metaDe(pl) { const o = pl.opt, largoZ = (o.fondo || 0) >= (o.ancho || 0), sale = o.abierta ? 0 : Math.max(0, (largoZ ? OBJ.largo : OBJ.ancho) / 2 + 0.2 - (o.fondo || 0) / 2); return { x: pl.x + sale * Math.sin(pl.giro), z: pl.z + sale * Math.cos(pl.giro), g: largoZ ? pl.giro - Math.PI / 2 : pl.giro }; }      // si el coche es más largo que la plaza, asoma por el lado abierto: nunca pisa la raya del fondo      // el coche, centrado en la plaza y a lo largo de ella
   function plazaMeta() {
     const pl = cosas.filter((c) => c.def.forma === "plaza" && !c.oculta && !c.previa); if (!pl.length) return null; if (elegida && pl.includes(elegida)) return elegida;
     const lejos = (c) => Math.hypot(c.x - pose.x, c.z - pose.z), libres = pl.filter((c) => { const m = metaDe(c); return lejos(c) > 1.2 && !tocan(m.x, m.z, m.g, true).length; });
@@ -1866,6 +1866,13 @@ export async function iniciaReferencias(v) {
     const mt = metaDe(pl), psi = -pose.g, rects = [], nombres = (l) => [...new Set(l.map((c) => c.def.nombre))].join(", "); let x0 = Math.min(pose.x, mt.x), x1 = Math.max(pose.x, mt.x), z0 = Math.min(pose.z, mt.z), z1 = Math.max(pose.z, mt.z);
     for (const c of cosas) { if (!estorba(c)) continue; const r = rectDe(c), R = Math.hypot(r.hx, r.hy); if (Math.min(Math.hypot(r.cx - pose.x, r.cy - pose.z), Math.hypot(r.cx - mt.x, r.cy - mt.z)) > 25 + R) continue;
       rects.push({ cx: r.cx, cy: r.cy, hx: r.hx, hy: r.hy, ang: -r.g }); x0 = Math.min(x0, r.cx - R); x1 = Math.max(x1, r.cx + R); z0 = Math.min(z0, r.cy - R); z1 = Math.max(z1, r.cy + R); }
+    // Las rayas de la plaza de destino cuentan como un bordillo: el coche entra por el lado que no tiene raya y no las pisa (pedido por Jonathan el 26/12).
+    // La plaza de dos rayas se puede cruzar de punta a punta. Si el coche ya está pisando una raya al empezar, no se tienen en cuenta (si no, no habría por dónde salir).
+    { const o = pl.opt, w = o.ancho, d = o.fondo, cg = Math.cos(pl.giro), sg = Math.sin(pl.giro), aMundo = (lx, lz) => [pl.x + lx * cg + lz * sg, pl.z - lx * sg + lz * cg], G = 0.03, cp = Math.cos(pose.g), sp = Math.sin(pose.g);
+      const enCoche = (x, z) => { const dx = x - pose.x, dz = z - pose.z; return Math.abs(dx * cp - dz * sp) < OBJ.largo / 2 + 0.2 && Math.abs(dx * sp + dz * cp) < OBJ.ancho / 2 + 0.2; };
+      const rayas = d >= w ? [[-w / 2, 0, G, d / 2], [w / 2, 0, G, d / 2]] : []; if (!o.abierta) rayas.push([0, -d / 2, w / 2, G]);      // en línea (más ancha que honda) solo cuenta la raya del fondo: las de los extremos se pisan al maniobrar
+      const pisa = rayas.some(([lx, lz, hx, hy]) => { for (let k = -10; k <= 10; k++) { const [x, z] = aMundo(lx + (hx > hy ? k * hx / 10 : 0), lz + (hy >= hx ? k * hy / 10 : 0)); if (enCoche(x, z)) return true; } return false; });
+      if (!pisa && w > 0.5 && d > 0.5) for (const [lx, lz, hx, hy] of rayas) { const [x, z] = aMundo(lx, lz); rects.push({ cx: x, cy: z, hx, hy, ang: -pl.giro }); } }
     const mg = 7, base = { coche: { ancho: OBJ.ancho, batalla: FM.batalla, volDel: FM.volDel, volTras: OBJ.largo / 2 + xtM, radioMin: RrM }, inicio: { x: pose.x + xtM * Math.cos(psi), y: pose.z + xtM * Math.sin(psi), th: psi }, ambos: false,
       rects, circulos: [], limites: { minX: x0 - mg, maxX: x1 + mg, minY: z0 - mg, maxY: z1 + mg }, margen: 0.1, tolPos: 0.1, tolAng: 0.05, pesoMarchaAtras: 1.5, pesoCambio: 8, atrasMax: ATRAS_MAX, pesoAtrasLargo: 8, tiempoMs: 4000 };      // pesos de búsqueda: con estos salen las rutas más limpias; la mejor se elige luego por tiempo
     const metaSentido = (s) => { const th = -mt.g + (s ? Math.PI : 0); return { x: mt.x + xtM * Math.cos(th), y: mt.z + xtM * Math.sin(th), th }; };      // el coche puede acabar mirando a un lado o al otro de la plaza
@@ -2087,11 +2094,11 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     for (const c of cosas.filter((c) => c.gnom === "Aparcamiento")) quita(c);
     if (tipo) {
       const antes = callado; callado = true; const hechas = [], Q = Math.PI / 2;
-      const pz = (x, z, ancho, fondo) => { const c = pon("plaza"); c.opt.ancho = ancho; c.opt.fondo = fondo; construye(c); c.x = x; c.z = z; c.giro = Q; situa(c); hechas.push(c); };
+      const pz = (x, z, ancho, fondo, giro) => { const c = pon("plaza"); c.opt.ancho = ancho; c.opt.fondo = fondo; construye(c); c.x = x; c.z = z; c.giro = giro == null ? Q : giro; situa(c); hechas.push(c); };      // la plaza es una U: el lado sin raya mira al pasillo
       const pared = (x, z, largo, giro, alto) => { const c = pon("pared"); c.opt.ancho = largo; c.opt.fondo = 0.15; c.opt.alto = alto; construye(c); c.x = x; c.z = z; c.giro = giro; situa(c); hechas.push(c); };
       const veh = (id, x, z) => { const c = pon(id); c.x = x; c.z = z; c.giro = 0; c.y = 0; situa(c); hechas.push(c); };
       if (tipo === "bateria") { const a = 2.5, fo = 5; for (let k = -2; k <= 2; k++) pz(0, k * a, a, fo); veh("seat_ibiza", 0, -a); veh("vw_golf", 0, a); veh("seat_ibiza", 0, 2 * a); pared(-fo / 2 - 0.1, 0, 5 * a, Q, 0.14); pared(fo / 2 + 5.1, 0, 5 * a, Q, 0.14); }
-      else if (tipo === "linea") { const a = 2.2, fo = 5; for (let k = -1; k <= 1; k++) pz(k * fo, 0, a, fo); veh("vw_golf", fo, 0); veh("seat_ibiza", -fo, 0); pared(0, a / 2 + 0.1, 3 * fo, 0, 0.14); }
+      else if (tipo === "linea") { const a = 2.2, fo = 5; for (let k = -1; k <= 1; k++) pz(k * fo, 0, fo, a, Math.PI); veh("vw_golf", fo, 0); veh("seat_ibiza", -fo, 0); pared(0, a / 2 + 0.1, 3 * fo, 0, 0.14); }
       else if (tipo === "espiga") { const a = 2.5, fo = 4.8, s = a / Math.sin(Math.PI / 3), dx = s * 0.5, dz = a; for (let k = -2; k <= 2; k++) pz(k * dx, k * dz, a, fo); veh("seat_ibiza", -dx, -dz); veh("vw_golf", dx, dz); veh("seat_ibiza", 2 * dx, 2 * dz); pared(-fo / 2 - 0.15, 0, 5 * s, -Math.PI / 3, 0.14); }
       else { const a = 2.25, fo = 4.5; for (let k = -1; k <= 1; k++) pz(0, k * a, a, fo); veh("seat_ibiza", 0, -a); veh("vw_golf", 0, a); pared(-fo / 2 - 0.1, 0, 3 * a + 0.6, Q, 2.2); pared(fo / 2 + 5.1, 0, 3 * a + 4, Q, 2.2);
         for (const s of [-1, 1]) { const c = pon("columna"); c.x = fo / 2 - 0.5; c.z = s * a / 2; c.y = 0; situa(c); hechas.push(c); } }
@@ -2419,7 +2426,7 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
     const medir = (k, tx) => ({ t: tx, i: "medir", h: (p) => usa({ tipo: "trazo", nombre: "Medida", tz: TZ_MED, estiloM: k }, p) });
     return [T("Pared"), T("Habitación"), { t: "Medir", i: "medir", sub: MARCAS_MED.map(([k, tx]) => medir(k, tx)) },
       { t: "Piezas", i: "piezas", sub: [P("columna", "Columna"), P("rampa", "Rampa"), P("mueble", "Bulto"), T("Muro bajo"), T("Bordillo")] },
-      { t: "Plazas", i: "plazas", sub: [{ t: "Fila de plazas", i: "fila", sub: ANG_FILA.map(([ang, tx]) => ({ t: tx[0].toUpperCase() + tx.slice(1), i: "fila", h: (p) => usa({ tipo: "fila", nombre: "Fila " + tx, ang }, p) })) }, P("plaza", "Plaza suelta"), { t: "Línea pintada", i: "linea", h: (p) => usa({ tipo: "trazo", nombre: "Línea pintada", tz: ["Línea pintada", 0.01, "pintura"] }, p) }] },
+      { t: "Plazas", i: "plazas", sub: [{ t: "Fila de plazas", i: "fila", sub: ANG_FILA.map(([ang, tx]) => ({ t: tx[0].toUpperCase() + tx.slice(1), i: "fila", h: (p) => usa({ tipo: "fila", nombre: "Fila " + tx, ang }, p) })) }, P("plaza", "Plaza suelta"), P("plaza_paso", "Plaza de dos rayas"), { t: "Línea pintada", i: "linea", h: (p) => usa({ tipo: "trazo", nombre: "Línea pintada", tz: ["Línea pintada", 0.01, "pintura"] }, p) }] },
       { t: "Techos", i: "techos", sub: [P("techo", "Techo"), P("tejado", "Tejado")] },
       T("Suelo"),
       ultimaRul ? { t: "Otra: " + ultimaRul.nombre, i: "repetir", h: (p) => usa(Object.assign({}, ultimaRul), p) } : { t: "Repetir lo último", i: "repetir", apagado: true }];
@@ -2497,10 +2504,10 @@ body.refConduce #refPalanca, body.refConduce #refZoom, body.caminando #refPalanc
   const puntoHerr = (p) => encaja(p.x, p.z, herr && herr.a && (herr.tipo === "fila" || (herr.tz && (!herr.tz[2] || herr.tz[2] === "pintura" || herr.tz[2] === "medida"))) ? herr.a : null);
   function plazasDe(f) {                                              // dónde cae cada plaza de una fila: [x, z, giro, ancho, fondo]
     const dx = f.b[0] - f.a[0], dz = f.b[1] - f.a[1], L = Math.hypot(dx, dz), out = []; if (L < 0.5) return out;
-    const ux = dx / L, uz = dz / L, nx = -uz * f.lado, nz = ux * f.lado, g = Math.atan2(-uz, ux), th = f.ang * Math.PI / 180;
-    if (f.ang === 0) { const n = Math.floor(L / f.largo + 1e-6); for (let i = 0; i < n; i++) { const s = (i + 0.5) * f.largo; out.push([f.a[0] + ux * s + nx * f.ancho / 2, f.a[1] + uz * s + nz * f.ancho / 2, g, f.largo, f.ancho]); } return out; }
+    const ux = dx / L, uz = dz / L, nx = -uz * f.lado, nz = ux * f.lado, g = Math.atan2(-uz, ux), th = f.ang * Math.PI / 180, vu = f.lado < 0 ? Math.PI : 0;      // vu: la raya del fondo cae siempre en la línea que se traza, y el lado abierto, al otro lado
+    if (f.ang === 0) { const n = Math.floor(L / f.largo + 1e-6); for (let i = 0; i < n; i++) { const s = (i + 0.5) * f.largo; out.push([f.a[0] + ux * s + nx * f.ancho / 2, f.a[1] + uz * s + nz * f.ancho / 2, g + vu, f.largo, f.ancho]); } return out; }
     const paso = f.ancho / Math.sin(th), cola = f.largo * Math.cos(th), fondo = f.largo * Math.sin(th) + f.ancho * Math.cos(th), n = Math.floor((L - cola) / paso + 1e-6);
-    for (let i = 0; i < n; i++) { const s = i * paso + (paso + cola) / 2; out.push([f.a[0] + ux * s + nx * fondo / 2, f.a[1] + uz * s + nz * fondo / 2, g + f.lado * (Math.PI / 2 - th), f.ancho, f.largo]); }
+    for (let i = 0; i < n; i++) { const s = i * paso + (paso + cola) / 2; out.push([f.a[0] + ux * s + nx * fondo / 2, f.a[1] + uz * s + nz * fondo / 2, g + f.lado * (Math.PI / 2 - th) + vu, f.ancho, f.largo]); }
     return out;
   }
   const textoFila = (f, n) => n + (n === 1 ? " plaza" : " plazas") + " " + ANG_FILA.find((q) => q[0] === f.ang)[1] + " · " + num(Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), 1) + " m";
