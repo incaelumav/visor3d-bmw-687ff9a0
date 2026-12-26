@@ -128,7 +128,7 @@ export function iniciaMando(v, opciones = {}) {
     let sel = []; try { sel = r && r.seleccion ? r.seleccion().map((c) => c.n) : []; } catch (err) { /* sin selección */ }
     return { t: "estado", obj: objeto(), frente: r3(FR), pose: pose(), sel,
       lim: { polMin: r3(mandos.minPolarAngle), polMax: r3(mandos.maxPolarAngle), rMin: r3(mandos.minDistance), rMax: r3(mandos.maxDistance) },
-      puede: { refs: r ? 1 : 0, mover: mov ? 1 : 0, maniobras: mov && r.maniobra ? 1 : 0, aparcar: mov && r.aparcamiento ? 1 : 0, cuad: r && r.ponCuadricula ? 1 : 0, medidas: r && r.medidas ? 1 : 0, demo: v.demo && v.demo.arranca ? 1 : 0 },
+      puede: { refs: r ? 1 : 0, mover: mov ? 1 : 0, maniobras: mov && r.maniobra ? 1 : 0, aparcar: mov && r.aparcamiento ? 1 : 0, cuad: r && r.ponCuadricula ? 1 : 0, medidas: r && r.medidas ? 1 : 0, demo: v.demo && v.demo.arranca ? 1 : 0, mapa: r && r.mapaEn && r.hayMapa ? (r.hayMapa() ? 2 : 1) : 0 },
       man: { hay: hay ? 1 : 0, viva: viva ? 1 : 0, tipo: manTipo, pausa: em.pausa ? 1 : 0, bucle: em.bucle ? 1 : 0, nombre: em.nombre || "" }, mem, cotas: r && r.listaCotas ? r.listaCotas().slice(0, 16) : [], malla: cu, apar: apar ? aparTipo || "si" : "", cuad: pulsado("refCuadricula"), med: pulsado("refMedidas"), demo: enDemo() ? 1 : 0, libre: libre() ? 1 : 0,
       cond: r && r.conduciendo && r.conduciendo() ? 1 : 0, bot: botonesVisor(), ver: (r && r.veredicto && r.veredicto()) || null, calc: r && r.calculando && r.calculando() ? 1 : 0, sim: document.body.classList.contains("refSim") ? 1 : 0,
       cosas: l.map(ficha) };
@@ -214,8 +214,15 @@ export function iniciaMando(v, opciones = {}) {
     if (m.t === "copia") { const c = cosa(m.k); if (c && r.duplica && r.cosas.length < 120) { const n = r.duplica(c); if (n) r.elige(n); } mandaEstado(); return; }
     if (m.t === "calcula") { if (puedeMover() && r.calculaAparcar) r.calculaAparcar(); mandaEstado(); return; }
     if (m.t === "sim") { if (r.simulacion) r.simulacion(!!m.si); mandaEstado(); return; }
-    if (m.t === "quita") { const c = cosa(m.k); if (c) r.quita(c); mandaEstado(); return; }
-    if (m.t === "elige") { const c = cosa(m.k); if (c) r.elige(c); else if (!m.k) r.elige(null); mandaEstado(); return; }
+    if (m.t === "quita") { const c = cosa(m.k); if (c) { const s = r.seleccion ? r.seleccion() : [], l = s.length > 1 && s.includes(c) ? s.slice() : [c]; for (const o of l) if (!o.fija) r.quita(o); } mandaEstado(); return; }      // con varias elegidas, se quitan todas
+    if (m.t === "elige") { const c = cosa(m.k); if (c) r.elige(c, m.mas ? true : undefined); else if (!m.k) r.elige(null); mandaEstado(); return; }      // mas: se suma a lo elegido (o se quita, si ya lo estaba)
+    if (m.t === "agrupa") { const s = r.seleccion ? r.seleccion().slice() : []; if (m.si) { if (s.length > 1 && r.agrupa) r.agrupa(s); } else for (const o of s) o.gid = 0; mandaEstado(); return; }
+    if (m.t === "alinea") { const c = cosa(m.k); if (c && !c.fija && (c.def.esCoche || c.def.vehiculo) && r.alinea && ["morro", "centro", "trasera", "ejeDel", "ejeTras", "batalla", "izq", "dcha", "medio", "encima"].includes(m.como)) r.alinea(c, m.como); mandaEstado(); return; }
+    if (m.t === "mapa") {                                            // el mapa aéreo de fondo, pedido desde el mando
+      if (m.quita) { if (r.quitaMapa) r.quitaMapa(); }
+      else if (r.mapaEn && num(m.lat) && num(m.lon) && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180) { try { Promise.resolve(r.mapaEn(+(+m.lat).toFixed(6), +(+m.lon).toFixed(6), entre(num(m.lado) ? m.lado : 60, 20, 400))).then(mandaEstado, mandaEstado); } catch (err) { /* sin mapa */ } }
+      mandaEstado(); return;
+    }
     if (m.t === "mueve") {
       if (!Array.isArray(m.l) || !alDia(m)) return;
       for (const e of m.l.slice(0, 80)) { if (!Array.isArray(e)) continue; const [k, x, z, g] = e, c = cosa(k); if (!c || c.fija || !num(x) || !num(z) || !num(g)) continue; c.x = entre(x, -60, 60); c.z = entre(z, -60, 60); c.giro = g; if (m.l.length === 1 && c.def && c.def.id === "techo" && r.acopla) r.acopla(c); r.situa(c); }      // el techo, también desde el mando, se pega a las paredes
@@ -301,7 +308,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, PROY ? bCompleta : bFuera), el("div", { className: "proy" }, el("span", { textContent: "Para proyectar en otra pantalla, solo el visor:" }), bProy));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=21";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=22";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {

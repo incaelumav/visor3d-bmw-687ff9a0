@@ -198,7 +198,8 @@ function inicia() {
   let esc = 40, cx = 0, cz = 0, vistaLista = false, aMano = false, ajusta = true, arr = null; const dedos = new Map();      // esc: píxeles por metro; (cx, cz): el punto del suelo que cae en el centro
   const radio = (c) => Math.hypot(Math.max(Math.abs(c.caja[0]), c.caja[2]), Math.max(Math.abs(c.caja[1]), c.caja[3]));
   const porK = (k) => S.cosas.find((o) => o.k === k);
-  const grupoDe = (c) => (c.gid ? S.cosas.filter((o) => o.gid === c.gid) : [c]);
+  let varias = false, goma = false;                                // "Elegir varias": cada toque suma o quita; "Goma": cada toque borra
+  const grupoDe = (c) => { const v = S.sel.length > 1 && S.sel.includes(c.k); return v || c.gid ? S.cosas.filter((o) => (c.gid && o.gid === c.gid) || (v && S.sel.includes(o.k))) : [c]; };      // lo que va junto: su grupo o, con varias elegidas, todas ellas
   const px = (x) => lz.width / 2 + (x - cx) * esc, pz = (z) => lz.height / 2 + (z - cz) * esc;
   const enLienzo = (x, y) => { const r = lz.getBoundingClientRect(); return [(x - r.left) * dpr, (y - r.top) * dpr]; };
   const aMetros = (x, y) => { const [u, w] = enLienzo(x, y); return [cx + (u - lz.width / 2) / esc, cz + (w - lz.height / 2) / esc]; };
@@ -249,7 +250,7 @@ function inicia() {
   function pintaPlano() {
     const r = lz.parentElement.getBoundingClientRect(), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr); if (!W || !H) return;
     if (lz.width !== W || lz.height !== H) { lz.width = W; lz.height = H; }
-    $("herrMide").hidden = !(herrM && herrM.fase === 1);
+    $("herrMide").hidden = !(herrM && herrM.fase === 1); $("herrSale").hidden = !(herrM || goma || varias);
     alz = herrM || !sigue ? null : vistaAlz(); if (alz) { pintaAlzado(W, H); return; } $("plano").style.borderColor = ""; $("elegida").style.color = "";      // con la vista de lado, el plano enseña el alzado
     if (!aMano && !arr) {                                            // el plano se encuadra solo, con suavidad, mientras no se haya movido a mano
       const t = encuadre(), cabe = px(t.x0) >= -1 && px(t.x1) <= W + 1 && pz(t.z0) >= t.sup - 1 && pz(t.z1) <= H - t.inf + 1;      // si todo cabe ya, se deja como está (al quitar algo no se vuelve a encuadrar)
@@ -275,7 +276,7 @@ function inicia() {
       g.save(); g.translate(entre(px(ox), mg, W - mg), entre(pz(oz), mg, H - mg)); g.rotate(Math.atan2(-oz, -ox)); g.fillStyle = "rgba(63,214,208,0.9)"; g.beginPath(); g.moveTo(9 * dpr, 0); g.lineTo(-7 * dpr, -7 * dpr); g.lineTo(-7 * dpr, 7 * dpr); g.closePath(); g.fill(); g.restore(); }
     const ce = porK(elegida);
     for (const c of S.cosas) {
-      const sel = c.k === elegida || (ce && c.gid && c.gid === ce.gid), col = c.color || (c.forma === "coche" ? "#9fb6d0" : "#7f9fc4");
+      const sel = c.k === elegida || (ce && c.gid && c.gid === ce.gid) || (S.sel.length > 1 && S.sel.includes(c.k)), col = c.color || (c.forma === "coche" ? "#9fb6d0" : "#7f9fc4");
       g.save(); g.translate(px(c.x), pz(c.z)); g.rotate(-c.g); if (c.oc) { g.globalAlpha = 0.3; g.setLineDash([5 * dpr, 5 * dpr]); }      // lo oculto: a rayas y apagado, para poder elegirlo y volver a enseñarlo g.fillStyle = col + (sel ? "99" : "55"); g.strokeStyle = sel ? "#ffffff" : col; g.lineWidth = (c.k === elegida ? 3 : sel ? 2 : 1.5) * dpr;
       const w = (c.caja[2] - c.caja[0]) * esc, d = (c.caja[3] - c.caja[1]) * esc, mx = (c.caja[0] + c.caja[2]) / 2 * esc, mz = (c.caja[1] + c.caja[3]) / 2 * esc;
       if (c.forma === "coche") { g.translate(mx, mz); coche(w, d); }
@@ -285,7 +286,7 @@ function inicia() {
     pintaHerrM(); pintaAnguloM(); pintaPegado();
     const t = tirador();
     if (t) { const ax = t.px + t.R * Math.cos(t.a), az = t.pz - t.R * Math.sin(t.a); g.strokeStyle = "rgba(255,178,36,0.5)"; g.lineWidth = dpr; g.beginPath(); g.moveTo(px(t.px), pz(t.pz)); g.lineTo(px(ax), pz(az)); g.stroke(); g.fillStyle = "rgba(255,178,36,0.88)"; g.beginPath(); g.arc(px(ax), pz(az), 10 * dpr, 0, 7); g.fill(); }
-    $("elegida").textContent = herrM ? herrM.nombre + (herrM.fase === 0 ? (herrM.puesto ? " · lleva el punto adonde empieza y toca para fijarlo" : " · toca o arrastra para poner el punto de inicio") : (herrM.largo ? " · medida fija de " + herrM.largo.map((v) => String(v).replace(".", ",")).join(" × ") + " m: arrastra hacia donde va y suelta" : " · arrastra hasta donde acaba y suelta, o pulsa Medida para teclearla")) : S.demo ? "El visor se está enseñando solo" : elegida === OBJ ? S.obj.nombre + " · arrastra para moverlo, el punto naranja lo gira"
+    $("elegida").textContent = herrM ? herrM.nombre + (herrM.fase === 0 ? (herrM.puesto ? " · lleva el punto adonde empieza y toca para fijarlo" : " · toca o arrastra para poner el punto de inicio") : (herrM.largo ? " · medida fija de " + herrM.largo.map((v) => String(v).replace(".", ",")).join(" × ") + " m: arrastra hacia donde va y suelta" : " · arrastra hasta donde acaba y suelta, o pulsa Medida para teclearla")) : S.demo ? "El visor se está enseñando solo" : goma ? "Goma: toca lo que sobra (Deshacer lo devuelve). «Dejar» la suelta." : varias && S.sel.length !== 1 ? "Elegir varias (" + S.sel.length + "): toca para sumar o quitar; al arrastrar una van todas. «Dejar» lo quita." : elegida === OBJ ? S.obj.nombre + " · arrastra para moverlo, el punto naranja lo gira"
       : ce ? ce.nom + (ce.gid ? " (" + (ce.gnom || "grupo") + ")" : "") + (ce.fija ? " · bloqueada" : esMuroM(ce) ? " · arrastra para mover (se pega a otras paredes), el punto naranja gira" + (grande() ? " y los + sacan otra pared" : "") : " · arrastra para mover, el punto naranja gira")
       : S.cosas.length ? "Toca una figura para elegirla. Dos dedos mueven el plano." : enlazado ? "Sin figuras: pulsa Añadir" : "";
   }
@@ -423,7 +424,7 @@ function inicia() {
     herrM = { que, nombre, fase: 0, a: null, b: null, cur: p ? iman(p[0], p[1], null) : null, puesto: !!p }; $("herrSale").hidden = false; pinta();
   }
   function dejaHerrM() { herrM = null; $("herrSale").hidden = true; $("herrMide").hidden = true; pinta(); }
-  $("herrSale").addEventListener("click", dejaHerrM);
+  $("herrSale").addEventListener("click", () => { if (herrM) dejaHerrM(); else { goma = false; varias = false; pinta(); } });
   function iman(x, z, desde) {                                       // el punto se pega a la esquina o a la mitad de una pared cercana; si no, a 5 cm y a los ángulos rectos
     let m = null, md = Math.max(0.25, dedo() * 0.7);
     for (const c of S.cosas) { if (c.oc || (c.id !== "pared" && c.id !== "bordillo")) continue; const L = (c.caja[2] - c.caja[0]) / 2, ux = Math.cos(c.g), uz = -Math.sin(c.g);
@@ -515,7 +516,8 @@ function inicia() {
     if (enlazado && !S.demo) {
       const t = tirador(), ce = porK(elegida);
       // lo elegido manda: si el dedo cae en ello (o en su punto de giro), es a ello a lo que se toca aunque haya otra figura encima o detrás; para coger otra, antes se suelta tocando fuera. Un suelo no cuenta: lo tapa todo.
-      const c = ce && !ce.fija && ce.forma !== "suelo" && dentro(ce.x, ce.z, ce.g, ce.caja, x, z, Math.max(0, dedo() - Math.min(ce.caja[2] - ce.caja[0], ce.caja[3] - ce.caja[1]) / 2)) ? ce : tocada(x, z);
+      const c = !varias && !goma && ce && !ce.fija && ce.forma !== "suelo" && dentro(ce.x, ce.z, ce.g, ce.caja, x, z, Math.max(0, dedo() - Math.min(ce.caja[2] - ce.caja[0], ce.caja[3] - ce.caja[1]) / 2)) ? ce : tocada(x, z);
+      if (goma) { if (c && !c.fija && !c.esc) { canal.manda({ t: "quita", k: c.k }); vibra(); } arr = Object.assign(base, { tipo: "nada" }); return; }      // la goma: lo que se toca se borra (Deshacer lo devuelve)
       { let mp = null, dm = dedo() * 0.8; for (const p of puntasMas()) { const d = Math.hypot(p[0] - x, p[1] - z); if (d < dm) { dm = d; mp = p; } }      // el «+» de una punta: otra pared que sale de ahí
         if (mp && !(t && Math.hypot(t.px + t.R * Math.cos(t.a) - x, t.pz - t.R * Math.sin(t.a) - z) < dm)) { const que = ce.id === "bordillo" ? "bordillo" : "pared"; elige(0); herrM = { que, nombre: que === "pared" ? "Pared" : "Bordillo", fase: 1, a: [mp[0], mp[1], "esquina"], b: null, cur: null, puesto: true }; $("herrSale").hidden = false; arr = Object.assign(base, { tipo: "herr" }); vibra(); pinta(); return; } }
       // una figura pequeña que queda justo debajo del punto de giro de otra tiene preferencia: si no, no habría manera de cogerla
@@ -526,7 +528,8 @@ function inicia() {
         for (const k of t.ks) mias.set(k, Infinity); if (elegida === OBJ) miaPose = Infinity; return;
       }
       const enCoche = puedeCoche() && dentro(S.pose.x, S.pose.z, S.pose.g, cajaObj(), x, z, 0), mayor = c && (c.caja[2] - c.caja[0]) * (c.caja[3] - c.caja[1]) > S.obj.largo * S.obj.ancho * 1.15;
-      if (c && !(enCoche && (c.forma === "suelo" || mayor))) { elige(c.k); const l = grupoDe(c).filter((o) => !o.fija); arr = Object.assign(base, { tipo: "mueve", ks: l.map((o) => o.k), ini: l.map((o) => ({ k: o.k, x: o.x, z: o.z })) }); for (const o of l) mias.set(o.k, Infinity); return; }
+      if (c && !(enCoche && (c.forma === "suelo" || mayor))) { if (!varias) elige(c.k); else if (S.sel.includes(c.k)) { elegida = c.k; base.quitaSiToque = c.k; } else { S.sel = [...S.sel, c.k]; elegida = c.k; canal.manda({ t: "elige", k: c.k, mas: 1 }); botones(); }      // con "Elegir varias", el toque suma (y un toque en una ya elegida la quita)
+        const l = grupoDe(c).filter((o) => !o.fija); arr = Object.assign(base, { tipo: "mueve", ks: l.map((o) => o.k), ini: l.map((o) => ({ k: o.k, x: o.x, z: o.z })) }); for (const o of l) mias.set(o.k, Infinity); return; }
       if (enCoche) { elige(OBJ); arr = Object.assign(base, { tipo: "coche", px: S.pose.x, pz: S.pose.z }); miaPose = Infinity; return; }
     }
     arr = Object.assign(base, { tipo: "plano" });                   // en el suelo: arrastrar desplaza el plano; un toque suelta lo elegido
@@ -538,7 +541,7 @@ function inicia() {
       const [a, b] = [...dedos.values()]; if (!b) return; const [mx, my] = enLienzo((a.x + b.x) / 2, (a.y + b.y) / 2);
       esc = entre(arr.esc0 * Math.hypot(a.x - b.x, a.y - b.y) / arr.d0, 5 * dpr, 700 * dpr); cx = arr.x0 - (mx - lz.width / 2) / esc; cz = arr.z0 - (my - lz.height / 2) / esc; pinta(); return;
     }
-    if (!arr || e.pointerId !== arr.id) return;
+    if (!arr || e.pointerId !== arr.id || arr.tipo === "nada") return;
     arr.mov = Math.max(arr.mov, Math.hypot(e.clientX - arr.cx0, e.clientY - arr.cy0)); if (arr.mov <= 4) return;      // un toque que tiembla no mueve nada
     if (String(arr.tipo).startsWith("alz")) { mueveAlz(e); return; }
     if (arr.tipo === "rul") { let s = -1; if (rul && arr.mov > 10) rul.pos.forEach((p, i) => { if (Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 38) s = i; }); if (rul && s !== rul.sobre) { rul.sobre = s; rul.bs.forEach((b, i) => b.classList.toggle("sobre", i === s)); } return; }
@@ -572,6 +575,7 @@ function inicia() {
     if (String(arr.tipo).startsWith("alz")) { sueltaAlz(e); return; }
     if (arr.tipo === "rul") { const i = rul ? rul.sobre : -1; arr = null; if (i >= 0) eligeRul(i); pinta(); return; }      // sin elegir nada, la ruleta se queda para tocarla
     if (arr.tipo === "herr") { const a = arr, [hx, hz] = aMetros(e.clientX, e.clientY); arr = null; if (e.type === "pointerup") tocaHerr(a, hx, hz, a.mov <= 6); pinta(); return; }
+    if (arr.tipo === "mueve" && arr.quitaSiToque && arr.mov <= 4 && e.type === "pointerup") { const k = arr.quitaSiToque; S.sel = S.sel.filter((q) => q !== k); elegida = S.sel[S.sel.length - 1] || 0; canal.manda({ t: "elige", k, mas: 1 }); botones(); }
     if (arr.tipo === "plano" && arr.mov <= 4 && e.type === "pointerup") { if (elegida) elige(0); else planoGrande(false); }      // un toque en el suelo suelta lo elegido; otro más encoge el plano
     acaba();
   };
@@ -925,6 +929,18 @@ function inicia() {
       l.push({ t: nom, i, sub: () => { const s = lista.slice(0, lista.length > 11 ? 10 : 11).map((d) => hoja(d, i)); if (lista.length > 11) s.push({ t: "Más…", i: "mas", h: () => abreAnade(k) }); return s; } }); }
     l.push({ t: "Todo", i: "lista", h: () => abreAnade() }); return l;
   }
+  // Mapa aéreo de fondo (ortofoto del IGN) en el suelo de la pantalla grande: por coordenadas o donde está el móvil.
+  function abreMapa() {
+    montaHoja("mapa", "Mapa aéreo de fondo");
+    const campo = el("input", { type: "text", placeholder: "39.46990, -0.37630", className: "medida" }), lado = el("input", { type: "text", inputMode: "decimal", value: "60", className: "medida" }), nota = el("p", { textContent: "" });
+    const pon = (lat, lon) => { canal.manda({ t: "mapa", lat, lon, lado: entre(parseFloat(lado.value.replace(",", ".")) || 60, 20, 400) }); cierraHoja(); tostada("Mapa pedido: sale en el suelo de la pantalla grande", "si", 5000); };
+    const escrito = () => { const ns = (campo.value.match(/-?\d+(?:\.\d+)?/g) || []).map(Number); if (ns.length < 2 || Math.abs(ns[0]) > 90 || Math.abs(ns[1]) > 180) { nota.textContent = "Escribe latitud y longitud con punto, separadas por una coma (como las da Google Maps al mantener el dedo en un sitio)."; campo.focus(); return; } pon(ns[0], ns[1]); };
+    const aqui = () => { if (!navigator.geolocation) { nota.textContent = "Este navegador no da la posición."; return; } nota.textContent = "Buscando la posición del móvil…"; navigator.geolocation.getCurrentPosition((p) => pon(p.coords.latitude, p.coords.longitude), () => { nota.textContent = "El móvil no ha dado la posición (hace falta darle permiso): escribe las coordenadas."; }, { enableHighAccuracy: true, timeout: 12000 }); };
+    campo.addEventListener("keydown", (e) => { if (e.key === "Enter") escrito(); });
+    cuerpo.append(el("p", { textContent: "Pone la foto aérea del sitio en el suelo de la pantalla grande, a escala, para trazar encima. Solo España (IGN)." }),
+      el("div", { className: "fila" }, campo, pulsa("Poner", escrito)), el("p", { textContent: "Lado del trozo de mapa, en metros:" }), el("div", { className: "fila" }, lado, pulsa("Donde está el móvil", aqui)), nota);
+    if (S.puede.mapa === 2) cuerpo.append(el("div", { className: "fila" }, pulsa("Quitar el mapa", () => { canal.manda({ t: "mapa", quita: 1 }); cierraHoja(); })));
+  }
   function itemsMenu() {
     const orden = (m) => () => canal.manda(m), l = [];
     if (S.demo) return [{ t: "Parar demo", i: "demo", puesto: true, h: orden({ t: "demo", si: 0 }) }, { t: "Enlace", i: "enlace", h: abreEnlace }];
@@ -941,6 +957,14 @@ function inicia() {
       if (sub.length) l.push({ t: "Visor", i: "visor", sub: () => sub });
     }
     l.push({ t: "Plano", i: "plano", puesto: grande(), h: () => planoGrande(!grande()) });
+    { const ce = porK(elegida);                                      // elegir varias, agrupar, goma (como en el ordenador)
+      l.push({ t: "Elegir", i: "lista", puesto: varias || goma, sub: () => [
+        { t: "Elegir varias", i: "lista", puesto: varias, h: () => { varias = !varias; if (varias) { goma = false; if (!grande()) planoGrande(true); } pinta(); } },
+        { t: "Agrupar", i: "duplicar", apagado: S.sel.length < 2, h: orden({ t: "agrupa", si: 1 }) },
+        { t: "Soltar grupo", i: "quitar", apagado: !(ce && ce.gid), h: orden({ t: "agrupa", si: 0 }) },
+        { t: "Goma", i: "borrar", puesto: goma, h: () => { goma = !goma; if (goma) { varias = false; if (elegida) elige(0); if (!grande()) planoGrande(true); } pinta(); } }] });
+      if (ce && ce.forma === "coche" && !ce.fija && S.puede.mover) l.push({ t: "Alinear", i: "medidas", sub: () => [["morro", "Morro"], ["ejeDel", "Eje delantero"], ["batalla", "Entre ejes"], ["ejeTras", "Eje trasero"], ["trasera", "Trasera"], ["izq", "Lado izquierdo"], ["medio", "Centrado"], ["dcha", "Lado derecho"], ["encima", "Encima"]].map(([como, t]) => ({ t, i: "medidas", h: orden({ t: "alinea", k: ce.k, como }) })) });
+      if (S.puede.mapa) l.push({ t: "Mapa aéreo", i: "plano", puesto: S.puede.mapa === 2, cierra: true, h: abreMapa }); }
     if (S.puede.medidas) { const ver = { t: S.med ? "Quitarlas" : "Verlas", i: "medidas", puesto: !!S.med, h: orden({ t: "medidas", si: S.med ? 0 : 1 }) };      // qué cotas se ven: cada una se enciende y se apaga
       l.push(S.cotas && S.cotas.length ? { t: "Medidas", i: "medidas", puesto: !!S.med, sub: () => [ver, ...S.cotas.slice(0, 12).map((c) => ({ t: c.nom, i: "medida", puesto: !c.oc, queda: true, h: () => { c.oc = c.oc ? 0 : 1; canal.manda({ t: "cota", nom: c.nom, si: c.oc ? 0 : 1 }); } })), { t: "Todas", i: "medidas", h: orden({ t: "cota", nom: "*", si: 1 }) }] } : Object.assign(ver, { t: "Medidas" })); }
     if (S.puede.cuad) { const ma = S.malla || {}, paso = (p, t) => ({ t, i: "malla", puesto: Math.abs((ma.paso || 0) - p) < 1e-6, h: orden({ t: "malla", paso: p }) });
