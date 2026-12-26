@@ -163,7 +163,7 @@ function inicia() {
       { const antes = S.ver ? S.ver.texto : "", calcAntes = S.calc, primera = S.ver === undefined; S.ver = m.ver || null; S.calc = m.calc ? 1 : 0;      // lo que dice el visor al calcular cómo aparcar o al acabar una grabación
         if (S.calc && !calcAntes) tostada("Calculando cómo aparcar…", "", 30000); else if (!primera && S.ver && S.ver.texto !== antes) tostada(S.ver.texto, S.ver.ok ? "si" : "no", 12000); else if (!S.calc && calcAntes && !S.ver) $("tostada").hidden = true; }
       if (m.pose && ahora > miaPose) S.pose = m.pose;
-      S.cosas = (m.cosas || []).map((c) => { const mia = (mias.get(c.k) || 0) > ahora && antes.get(c.k); if (mia) { c.x = mia.x; c.z = mia.z; c.g = mia.g; } return c; });
+      S.cosas = (m.cosas || []).map((c) => { const mia = (mias.get(c.k) || 0) > ahora && antes.get(c.k); if (mia) { c.x = mia.x; c.z = mia.z; c.g = mia.g; if (mia.tam && c.tam) { c.tam = mia.tam; c.h = mia.h; c.y = mia.y; } } return c; });
       S.sel = Array.isArray(m.sel) ? m.sel : [];
       const fs = S.sel.join();                                      // si lo elegido cambia en la pantalla grande (o al añadir), el mando lo sigue
       if (fs !== ultSel) { ultSel = fs; if (!arr) { if (S.sel.length) { if (!S.sel.includes(elegida)) elegida = S.sel[S.sel.length - 1]; } else if (elegida > 0) elegida = 0; } }
@@ -236,6 +236,7 @@ function inicia() {
   function pintaPlano() {
     const r = lz.parentElement.getBoundingClientRect(), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr); if (!W || !H) return;
     if (lz.width !== W || lz.height !== H) { lz.width = W; lz.height = H; }
+    alz = herrM ? null : vistaAlz(); if (alz) { pintaAlzado(W, H); return; }      // con la vista de lado, el plano enseña el alzado
     if (!aMano && !arr) {                                            // el plano se encuadra solo, con suavidad, mientras no se haya movido a mano
       const t = encuadre(), cabe = px(t.x0) >= -1 && px(t.x1) <= W + 1 && pz(t.z0) >= -1 && pz(t.z1) <= H + 1;      // si todo cabe ya, se deja como está (al quitar algo no se vuelve a encuadrar)
       if (!vistaLista) { esc = t.esc; cx = t.cx; cz = t.cz; vistaLista = S.cosas.length > 0 || enlazado; }
@@ -273,6 +274,64 @@ function inicia() {
     $("elegida").textContent = herrM ? herrM.nombre + (herrM.fase === 0 ? (herrM.puesto ? " · lleva el punto adonde empieza y toca para fijarlo" : " · toca o arrastra para poner el punto de inicio") : " · arrastra hasta donde acaba y suelta") : S.demo ? "El visor se está enseñando solo" : elegida === OBJ ? S.obj.nombre + " · arrastra para moverlo, el punto naranja lo gira"
       : ce ? ce.nom + (ce.gid ? " (" + (ce.gnom || "grupo") + ")" : "") + (ce.fija ? " · bloqueada" : " · arrastra para mover, el punto naranja gira")
       : S.cosas.length ? "Toca una figura para elegirla. Dos dedos mueven el plano." : enlazado ? "Sin figuras: pulsa Añadir" : "";
+  }
+  // ---------- Alzado: el plano va con la bola ----------
+  // Con la pantalla grande mirando de lado (frente, trasera, derecha o izquierda), el plano deja de ser la planta y enseña las alturas:
+  // se elige una figura, se mueve a lo largo y, si es de las que tienen medidas, se le estira la altura o se sube del suelo.
+  let alz = null, geoA = null, tallaK = 0;
+  const vistaAlz = () => { if (!enlazado || S.demo || Math.abs(cam.pol - Math.PI / 2) > 0.14) return null; const q = Math.round(cam.az / (Math.PI / 2)); if (Math.abs(cam.az - q * Math.PI / 2) > 0.16) return null; const a = q * Math.PI / 2; return { co: Math.round(Math.cos(a)), si: Math.round(Math.sin(a)) }; };
+  const mandaTalla = grifo((fin) => { const c = porK(tallaK); if (c && c.tam) canal.manda({ t: "talla", k: c.k, a: c.tam.a, f: c.tam.f, h: c.tam.h == null ? undefined : c.tam.h, y: c.tam.y == null ? undefined : c.tam.y }, !fin); });
+  function cajaAlz(c) {                                              // lo que ocupa una figura vista de lado: de dónde a dónde, de qué altura a qué altura, lo lejos que queda y hacia dónde sube si es una cuña
+    const co = Math.cos(c.g), si = Math.sin(c.g); let a = 1e9, b = -1e9;
+    for (const [lx, lw] of [[c.caja[0], c.caja[1]], [c.caja[2], c.caja[1]], [c.caja[2], c.caja[3]], [c.caja[0], c.caja[3]]]) { const u = (c.x + lx * co + lw * si) * alz.co - (c.z - lx * si + lw * co) * alz.si; a = Math.min(a, u); b = Math.max(b, u); }
+    return { u0: a, u1: b, y0: c.y || 0, y1: (c.y || 0) + (c.h || 0.02), d: c.x * alz.si + c.z * alz.co, cae: si * alz.co - co * alz.si };
+  }
+  function pintaAlzado(W, H) {
+    $("bEncuadra").hidden = true; g.clearRect(0, 0, W, H);
+    const o = S.obj, altoO = o.alto || 1.45, dO = Math.hypot(o.largo, o.ancho) / 2, uO = S.pose.x * alz.co - S.pose.z * alz.si; let u0 = uO - dO, u1 = uO + dO, alto = Math.max(3, altoO + 0.5);
+    const cajas = S.cosas.map((c) => [c, cajaAlz(c)]); for (const [c, b] of cajas) { if (c.oc) continue; u0 = Math.min(u0, b.u0); u1 = Math.max(u1, b.u1); alto = Math.max(alto, b.y1 + 0.5); }
+    const fijo = arr && String(arr.tipo).startsWith("alz") && geoA, suelo = H - 70 * dpr;      // mientras se arrastra no se reencuadra
+    const e2 = fijo ? geoA.e2 : Math.min((W - 100 * dpr) / (u1 - u0 + 1), (suelo - 44 * dpr) / alto), cu = fijo ? geoA.cu : (u0 + u1) / 2, U = (u) => W / 2 + (u - cu) * e2, Vy = (y) => suelo - y * e2; geoA = { e2, cu, suelo, W, H, cajas };
+    g.strokeStyle = "rgba(214,222,228,0.4)"; g.lineWidth = dpr; g.beginPath(); g.moveTo(0, suelo); g.lineTo(W, suelo); g.stroke();
+    g.fillStyle = "rgba(154,167,177,0.8)"; g.font = 12 * dpr + "px system-ui, sans-serif"; g.textAlign = "left"; g.strokeStyle = "rgba(214,222,228,0.10)"; g.beginPath();
+    for (let y = 1; Vy(y) > 30 * dpr; y++) { g.moveTo(0, Vy(y)); g.lineTo(W, Vy(y)); g.fillText(y + " m", (grande() ? 84 : 8) * dpr, Vy(y) - 4 * dpr); } g.stroke();
+    { const co = Math.cos(S.pose.g), si = Math.sin(S.pose.g), wO = (Math.abs(co * alz.co + si * alz.si) * o.largo + Math.abs(si * alz.co - co * alz.si) * o.ancho) * e2;      // el objeto del visor
+      g.fillStyle = "rgba(233,238,242,0.16)"; g.strokeStyle = elegida === OBJ ? "#ffffff" : "#e9eef2"; g.lineWidth = 2 * dpr; g.beginPath(); redondo(U(uO) - wO / 2, Vy(altoO), wO, altoO * e2 - 2 * dpr, Math.min(12 * dpr, wO / 4)); g.fill(); g.stroke(); }
+    const ce = porK(elegida);
+    for (const [c, b] of cajas.slice().sort((p, q) => p[1].d - q[1].d)) {
+      const sel = c.k === elegida, col = c.color || (c.forma === "coche" ? "#9fb6d0" : "#7f9fc4"), X0 = U(b.u0), X1 = U(b.u1), Y0 = Vy(b.y0), Y1 = Vy(b.y1);
+      g.save(); if (c.oc) { g.globalAlpha = 0.3; g.setLineDash([5 * dpr, 5 * dpr]); } g.beginPath();
+      if (c.fig === 1 && Math.abs(b.cae) > 0.5) { g.moveTo(X0, Y0); g.lineTo(X1, Y0); g.lineTo(b.cae > 0 ? X1 : X0, Y1); g.closePath(); }
+      else if (c.fig === 2 && Math.abs(b.cae) > 0.5) { g.moveTo(X0, Y0); g.lineTo(X1, Y0); g.lineTo((X0 + X1) / 2, Y1); g.closePath(); }
+      else g.rect(X0, Y1, Math.max(X1 - X0, 3 * dpr), Math.max(Y0 - Y1, 3 * dpr));
+      const al = g.globalAlpha; g.fillStyle = col; g.globalAlpha = al * 0.35; g.fill(); g.globalAlpha = al; g.strokeStyle = sel ? "#ffffff" : col; g.lineWidth = (sel ? 3 : 1.5) * dpr; g.stroke(); g.restore();
+      if (sel && c.tam && c.tam.h != null && !c.fija) { g.fillStyle = "#ffb224"; g.beginPath(); redondo((X0 + X1) / 2 - 20 * dpr, Y1 - 5 * dpr, 40 * dpr, 10 * dpr, 5 * dpr); g.fill(); }      // la barra de la altura
+    }
+    const m = (v) => v >= 1 ? v.toFixed(2).replace(".", ",") + " m" : Math.round(v * 100) + " cm";
+    $("elegida").textContent = "Alzado · " + (ce ? ce.nom + " · alto " + m(ce.h || 0) + (ce.y > 0.005 ? " · a " + m(ce.y) + " del suelo" : "") + (ce.tam && ce.tam.h != null && !ce.fija ? " · la barra naranja estira la altura" : "") : "toca una figura. Con la vista desde arriba vuelve el plano.");
+  }
+  function tocaAlz(e, base) {
+    const [u, w] = enLienzo(e.clientX, e.clientY), G = geoA; arr = Object.assign(base, { tipo: "alzNada" }); if (!G) return;
+    const U = (x) => G.W / 2 + (x - G.cu) * G.e2, Vy = (y) => G.suelo - y * G.e2, ce = porK(elegida), mg = 12 * dpr;
+    if (ce && ce.tam && ce.tam.h != null && !ce.fija) { const b = cajaAlz(ce); if (Math.abs(u - (U(b.u0) + U(b.u1)) / 2) < 36 * dpr && Math.abs(w - Vy(b.y1)) < 20 * dpr) { tallaK = ce.k; mias.set(ce.k, Infinity); Object.assign(arr, { tipo: "alzAlto", k: ce.k, h0: ce.tam.h, w0: w }); return; } }
+    let mejor = null, am = 1e12; for (const [c, b] of G.cajas) { if (c.esc) continue; const X0 = U(b.u0) - mg, X1 = U(b.u1) + mg, Y1 = Vy(b.y1) - mg, Y0 = Vy(b.y0) + mg; if (u < X0 || u > X1 || w < Y1 || w > Y0) continue; const a = (X1 - X0) * (Y0 - Y1); if (a < am) { am = a; mejor = c; } }
+    if (!mejor) return; elige(mejor.k); if (mejor.fija) return; tallaK = mejor.k; mias.set(mejor.k, Infinity);
+    Object.assign(arr, { tipo: "alzMueve", k: mejor.k, u0: u, w0: w, x0: mejor.x, z0: mejor.z, y0: mejor.tam && mejor.tam.y != null ? mejor.tam.y : null, eje: "" });
+  }
+  function mueveAlz(e) {
+    const a = arr, c = porK(a.k), G = geoA; if (a.tipo === "alzNada" || !c || !G || !alz) return; const [u, w] = enLienzo(e.clientX, e.clientY);
+    if (a.tipo === "alzAlto") { const h = entre(Math.round((a.h0 + (a.w0 - w) / G.e2) * 100) / 100, 0.02, 12); c.tam.h = h; c.h = h; mandaTalla(); pinta(); return; }
+    if (!a.eje) a.eje = a.y0 != null && Math.abs(w - a.w0) > Math.abs(u - a.u0) ? "y" : "u";
+    if (a.eje === "y") { const y = entre(Math.round((a.y0 + (a.w0 - w) / G.e2) * 20) / 20, 0, 12); c.tam.y = y; c.y = y; mandaTalla(); }
+    else { const du = (u - a.u0) / G.e2; c.x = a.x0 + du * alz.co; c.z = a.z0 - du * alz.si; porMover = [c.k]; mandaMueve(); }
+    pinta();
+  }
+  function sueltaAlz(e) {
+    const a = arr, t = performance.now() + 400; arr = null;
+    if (a.tipo === "alzAlto" || (a.tipo === "alzMueve" && a.eje === "y")) { if (a.mov > 4) mandaTalla.ya(); mias.set(a.k, t); }
+    else if (a.tipo === "alzMueve") { if (a.mov > 4 && a.eje) mandaMueve.ya(); mias.set(a.k, t); }
+    else if (a.mov <= 4 && e.type === "pointerup") { if (elegida) elige(0); else planoGrande(false); }
+    pinta();
   }
   function elige(k) { elegida = k; canal.manda({ t: "elige", k: k > 0 ? k : 0 }); botones(); pinta(); }
   // Imán de giro por cuartos (0, 90, 180 y 270 grados): al pasar por un cuarto, lo que se gira se queda enganchado en él; si se sigue moviendo se suelta
@@ -356,6 +415,7 @@ function inicia() {
     if (dedos.size >= 2) { if (arr && arr.tipo !== "pellizco") acaba(); if (dedos.size === 2) pellizca(); return; }
     const [x, z] = aMetros(e.clientX, e.clientY), base = { id: e.pointerId, mov: 0, x0: x, z0: z, cx0: e.clientX, cy0: e.clientY, ks: [] };
     if (herrM) { arr = Object.assign(base, { tipo: "herr" }); return; }      // con una herramienta de construir, el dedo lleva el punto
+    if (alz) { tocaAlz(e, base); return; }                           // en el alzado: elegir, mover a lo largo, subir y estirar la altura
     if (enlazado && !S.demo) {
       const t = tirador(), c = tocada(x, z), ce = porK(elegida);
       // una figura pequeña que queda justo debajo del punto de giro de otra tiene preferencia: si no, no habría manera de cogerla
@@ -379,6 +439,7 @@ function inicia() {
     }
     if (!arr || e.pointerId !== arr.id) return;
     arr.mov = Math.max(arr.mov, Math.hypot(e.clientX - arr.cx0, e.clientY - arr.cy0)); if (arr.mov <= 4) return;      // un toque que tiembla no mueve nada
+    if (String(arr.tipo).startsWith("alz")) { mueveAlz(e); return; }
     if (arr.tipo === "rul") { let s = -1; if (rul && arr.mov > 10) rul.pos.forEach((p, i) => { if (Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 38) s = i; }); if (rul && s !== rul.sobre) { rul.sobre = s; rul.bs.forEach((b, i) => b.classList.toggle("sobre", i === s)); } return; }
     if (arr.tipo === "herr") { const h = herrM; if (!h) return; const [hx, hz] = aMetros(e.clientX, e.clientY); if (h.fase === 0) { h.cur = iman(hx, hz, null); h.puesto = true; } else h.b = iman(hx, hz, RECTOS[h.que] ? null : h.a); pinta(); return; }
     if (arr.tipo === "plano") { const [u, w] = enLienzo(e.clientX, e.clientY); aMano = true; cx = arr.x0 - (u - lz.width / 2) / esc; cz = arr.z0 - (w - lz.height / 2) / esc; pinta(); return; }
@@ -400,6 +461,7 @@ function inicia() {
     }
     if (!arr || e.pointerId !== arr.id) return;
     clearTimeout(pulsaT);
+    if (String(arr.tipo).startsWith("alz")) { sueltaAlz(e); return; }
     if (arr.tipo === "rul") { const i = rul ? rul.sobre : -1; arr = null; if (i >= 0) eligeRul(i); pinta(); return; }      // sin elegir nada, la ruleta se queda para tocarla
     if (arr.tipo === "herr") { const a = arr, [hx, hz] = aMetros(e.clientX, e.clientY); arr = null; if (e.type === "pointerup") tocaHerr(a, hx, hz, a.mov <= 6); pinta(); return; }
     if (arr.tipo === "plano" && arr.mov <= 4 && e.type === "pointerup") { if (elegida) elige(0); else planoGrande(false); }      // un toque en el suelo suelta lo elegido; otro más encoge el plano
@@ -551,6 +613,7 @@ function inicia() {
     const texto = (v) => v >= 1 ? v.toFixed(2).replace(".", ",") + " m" : Math.round(v * 100) + " cm";
     const barra = (campo, nombre, min, max, paso) => { if (T[campo] == null) return; const r = el("input", { type: "range", min, max: Math.max(max, Math.ceil(T[campo] * 2)), step: paso, value: T[campo] }), o = el("output", { textContent: texto(T[campo]) });
       r.addEventListener("input", () => { T[campo] = +r.value; o.textContent = texto(T[campo]); manda(); }); cuerpo.append(el("div", { className: "talla" }, el("span", { textContent: nombre }), r, o)); };
+    if (c.tam.tec) { const f3 = el("div", { className: "talla3" }); for (const [k, tx] of [["plano", "Plano"], ["agua", "Un agua"], ["aguas", "Dos aguas"]]) { const b = el("button", { type: "button", textContent: tx, className: c.tam.tec === k ? "puesto" : "" }); b.addEventListener("click", () => { canal.manda({ t: "techo", k: c.k, tipo: k }); cierraHoja(); }); f3.append(b); } cuerpo.append(f3); }      // el techo: plano, a un agua o a dos
     barra("a", muro ? "Largo" : "Ancho", 0.1, 10, 0.05); barra("f", muro ? "Grosor" : "Fondo", muro ? 0.05 : 0.1, muro ? 1 : 10, muro ? 0.01 : 0.05); barra("h", "Alto", 0.02, 4, 0.01); barra("y", "Del suelo", 0, 5, 0.05);
   }
   // Puntos de interés del visor: una lista para saltar a cada uno (y volver a verlo entero). Se queda abierta para ir de uno a otro.
@@ -781,6 +844,9 @@ function inicia() {
       l.push({ t: "Aparcam.", i: "plazas", sub: [ap("bateria", "En batería"), ap("linea", "En línea"), ap("espiga", "En espiga"), ap("garaje", "Garaje"), { t: "Quitarlo", i: "borrar", apagado: !S.apar, h: orden({ t: "aparca", tipo: "" }) }] }); }
     l.push({ t: "Deshacer", i: "deshacer", h: orden({ t: "deshace", d: -1 }) }, { t: "Rehacer", i: "rehacer", h: orden({ t: "deshace", d: 1 }) });
     if (S.puede.demo) l.push({ t: "Demo", i: "demo", cierra: true, h: () => { if (confirm("La demostración enseña el visor sola y, al acabar, quita las figuras que haya puestas. ¿Empezar?")) canal.manda({ t: "demo", si: 1 }); } });
+    l.push({ t: "Refrescar", i: "girar", sub: [      // volver a cargar la página (para coger la última versión) sin perder el enlace
+      { t: "Pantalla grande", i: "plano", cierra: true, h: orden({ t: "recarga" }) },
+      { t: "Este mando", i: "enlace", cierra: true, h: () => { location.replace(location.pathname + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=" + Date.now()); } }] });
     l.push({ t: "Enlace", i: "enlace", cierra: true, h: abreEnlace }); return l;
   }
 
@@ -792,5 +858,5 @@ function inicia() {
   for (const [id, i] of [["bIzq", "giraIzq"], ["bDer", "girar"], ["bCopia", "duplicar"], ["mInicio", "inicio"], ["mRetro", "retro"], ["mAvanza", "avanza"], ["mBucle", "bucle"], ["mQuita", "quitar"], ["cReb", "retro"], ["cGuarda", "guardar"], ["cSale", "quitar"], ["bTalla", "medidas"]]) $(id).innerHTML = icoDe(i);
   ponZoom(); botones(); pintaEstado(); pinta();
   canal = abreCanal({ sala, papel: "mando", via, recibe, estado: alEstado });
-  window.__mando = { herr: () => herrM, rul: () => rul, empiezaHerr, fan: () => fan, itemsMas, itemsMenu, planoGrande, S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
+  window.__mando = { alz: () => alz, geoA: () => geoA, herr: () => herrM, rul: () => rul, empiezaHerr, fan: () => fan, itemsMas, itemsMenu, planoGrande, S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
 }

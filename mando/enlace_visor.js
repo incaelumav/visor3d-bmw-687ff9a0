@@ -93,7 +93,7 @@ export function iniciaMando(v, opciones = {}) {
   function objeto() {
     const o = opciones.objeto || {}, m = v.MODELO || {}, k = metro(), h1 = document.querySelector("h1");
     const largo = o.largo || (m.largo ? m.largo / k : 1.2), ancho = o.ancho || (m.ancho ? m.ancho / k : 0.6);
-    return { nombre: o.nombre || (h1 && h1.textContent.trim()) || "Objeto", largo: r3(largo), ancho: r3(ancho), coche: largo > 2.5 ? 1 : 0 };
+    return { nombre: o.nombre || (h1 && h1.textContent.trim()) || "Objeto", largo: r3(largo), ancho: r3(ancho), coche: largo > 2.5 ? 1 : 0, alto: r3(o.alto || (largo > 2.5 ? 1.45 : 0.6)) };
   }
   function pose() {                                                  // dónde está el objeto del visor (lo mueven las maniobras): se lee del grupo que lo lleva
     const g = v.grupos && v.grupos.solo && v.grupos.solo.parent; if (!g || g.isScene || !g.parent) return { x: 0, z: 0, g: 0 };
@@ -104,11 +104,11 @@ export function iniciaMando(v, opciones = {}) {
   // Lo que se puede cambiar de tamaño desde el mando: lo construido y lo hecho a medida (largo, fondo, alto y, si va en alto, a cuánto del suelo).
   const A_MEDIDA = ["pared", "bordillo", "columna", "rampa", "suelo_pieza", "plaza", "plaza_paso", "plaza_grande", "plaza_linea"];
   const tallaDe = (c) => { const o = c.opt || {}; if (!(c.def.aMedida || A_MEDIDA.includes(c.def.id)) || typeof o.ancho !== "number" || typeof o.fondo !== "number") return null;
-    return { a: r3(o.ancho), f: r3(o.fondo), h: typeof o.alto === "number" && c.def.forma !== "plaza" ? r3(o.alto) : null, y: c.def.aMedida ? r3(c.y || 0) : null }; };
+    return { a: r3(o.ancho), f: r3(o.fondo), h: typeof o.alto === "number" && c.def.forma !== "plaza" ? r3(o.alto) : null, y: c.def.aMedida ? r3(c.y || 0) : null, tec: c.def.id === "techo" || c.def.id === "tejado" ? (o.figura === "tejado" ? "aguas" : o.figura === "cuna" ? "agua" : "plano") : undefined }; };
   const ficha = (c) => ({ k: c.n, id: c.def.id, nom: c.def.nombre, x: r3(c.x), z: r3(c.z), g: r3(c.giro),
     caja: [r3(c.caja.min.x), r3(c.caja.min.z), r3(c.caja.max.x), r3(c.caja.max.z)],
     forma: c.def.esCoche || c.def.vehiculo ? "coche" : c.def.forma === "persona" ? "redonda" : c.def.suelo ? "suelo" : "caja",
-    color: (c.gid ? c.gcolor : c.marca) || null, gid: c.gid || 0, gnom: c.gid ? c.gnom || "" : "", oc: c.oculta ? 1 : 0, fija: c.fija ? 1 : 0, esc: c.deEscena ? 1 : 0, tam: tallaDe(c) });
+    color: (c.gid ? c.gcolor : c.marca) || null, gid: c.gid || 0, gnom: c.gid ? c.gnom || "" : "", oc: c.oculta ? 1 : 0, fija: c.fija ? 1 : 0, esc: c.deEscena ? 1 : 0, tam: tallaDe(c), y: r3(c.grupo.position.y), h: r3(c.caja.max.y), fig: c.opt.figura === "cuna" ? 1 : c.opt.figura === "tejado" ? 2 : 0 });
   let manTipo = "", aparTipo = "";
   function foto() {
     const r = R(), l = cosas(), mov = puedeMover(), em = (r && r.estadoMan && r.estadoMan()) || { hay: 0 }, hay = !!em.hay, viva = !!em.viva;
@@ -186,6 +186,10 @@ export function iniciaMando(v, opciones = {}) {
       return;
     }
     if (!r) return;                                                  // lo demás necesita las referencias de tamaño
+    if (m.t === "recarga") {                                         // «Refrescar» desde el mando: la página se vuelve a cargar y el enlace se recupera solo (la sala se guarda en esta pestaña)
+      try { sessionStorage.setItem(GUARDA + ".rec", document.body.classList.contains("refSim") ? "sim" : "1"); } catch (err) { /* sin almacén */ }
+      setTimeout(() => location.reload(), 120); return;
+    }
     if (m.t === "pon") {
       if (typeof m.id === "string" && r.CATALOGO.some((d) => d.id === m.id) && r.cosas.length < 120) { const c = r.pon(m.id), k = metro(), x = mandos.target.x / k, z = mandos.target.z / k;
         if (m.aqui && c && Math.hypot(x, z) > 3) { c.x = r3(x); c.z = r3(z); r.situa(c); } }      // donde está mirando la pantalla (si no es encima del propio objeto)
@@ -227,6 +231,7 @@ export function iniciaMando(v, opciones = {}) {
       if (typeof m.que === "string" && ok(m.a) && ok(m.b) && r.trazaDesde && r.cosas.length < 120) r.trazaDesde(m.que, [+m.a[0], +m.a[1]], [+m.b[0], +m.b[1]]);
       mandaEstado(); return;
     }
+    if (m.t === "techo") { const c = cosa(m.k); if (c && !c.fija && (c.def.id === "techo" || c.def.id === "tejado") && ["plano", "agua", "aguas"].includes(m.tipo) && r.ponTecho) r.ponTecho(c, m.tipo); mandaEstado(); return; }      // techo plano, a un agua o a dos
     if (m.t === "talla") {                                           // cambiar el tamaño de una pieza desde el mando
       const c = cosa(m.k); if (!c || c.fija || !tallaDe(c)) return; const o = c.opt, T = tallaDe(c), num = (x, a, b) => typeof x === "number" && isFinite(x) ? entre(x, a, b) : null;
       const a = num(m.a, 0.05, 30), f2 = num(m.f, 0.01, 30), h = num(m.h, 0.01, 12), y = num(m.y, 0, 12);
@@ -273,7 +278,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=12";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=14";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {
@@ -303,7 +308,11 @@ export function iniciaMando(v, opciones = {}) {
   bNuevo.addEventListener("click", () => arranca(nuevaSala()));
   bFuera.addEventListener("click", () => { para(); sala = ""; try { sessionStorage.removeItem(GUARDA); } catch (err) { /* nada */ } abre(false); });
   // Si esta pestaña ya tenía una sala (se ha recargado el visor, o se ha pasado del coche al flycase), se vuelve a abrir sola: el móvil se reengancha sin leer otro QR.
-  try { const s = limpiaSala(sessionStorage.getItem(GUARDA)); if (s.length >= 8) arranca(s); } catch (err) { /* sin almacén */ }
+  try {
+    const s = limpiaSala(sessionStorage.getItem(GUARDA)), rec = sessionStorage.getItem(GUARDA + ".rec"); sessionStorage.removeItem(GUARDA + ".rec");
+    if (s.length >= 8) { arranca(s); setTimeout(() => { if (!canal || !canal.enlazado()) abre(true); }, 9000); }      // si tras recargar el móvil no vuelve solo, se abre el panel con el QR para enlazarlo otra vez
+    if (rec === "sim") { let n = 0; const t = setInterval(() => { const r = R(); if (r && r.simulacion) { clearInterval(t); r.simulacion(true); } else if (++n > 80) clearInterval(t); }, 250); }      // se refrescó desde el mando estando en Simulación: se vuelve a entrar
+  } catch (err) { /* sin almacén */ }
 
   window.__mandoVisor = { abre, arranca, para, sala: () => sala, direccion, canal: () => canal, esf, foto, recibidos: () => recibidos, via, local };
   return window.__mandoVisor;
