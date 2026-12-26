@@ -2142,22 +2142,39 @@ export async function iniciaReferencias(v) {
       guardaMems(); pintaRastros(); pista(veredicto.texto); pintaBotonesMan(); reproduce(m0);
     })();
   }
+  const gruposMem = () => [...new Set(memorias.map((m) => m.grupo).filter(Boolean))], plegadosMem = new Set();
   function cajaMemorias() {                                          // lo que se ve en la ventana Maniobras: las guardadas y el cálculo
     const caja = el("div", { className: "mems" }); caja.append(el("h4", { textContent: "Mis maniobras" }));
     if (!memorias.length) caja.append(el("p", { className: "info", textContent: "Conduce el coche: cada recorrido se guarda aquí con su rastro, para repetirlo y compararlo con otros." }));
-    for (const m of memorias) {
+    const filaMem = (m) => {
       const f = el("div", { className: "mem" }), pt = el("input", { type: "color", className: "colMem", value: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : "#4fd08a", title: "Cambiar el color de su rastro" });
       pt.addEventListener("input", () => { m.color = pt.value; pintaRastros(); pide(); }); pt.addEventListener("change", () => { m.color = pt.value; guardaMems(); pintaRastros(); pide(); });
       const nom = Object.assign(bt(m.nombre, () => {}), { className: "nom", title: "Dos toques para cambiarle el nombre" });
       nom.addEventListener("dblclick", () => { const i = el("input", { type: "text", value: m.nombre, maxLength: 40 }); let hecho = false; nom.replaceWith(i); i.focus(); i.select();
         const pone = (si) => { if (hecho) return; hecho = true; if (si && i.value.trim()) { m.nombre = i.value.trim(); guardaMems(); } pintaBotonesMan(); };
         i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") pone(true); else if (e.key === "Escape") pone(false); }); i.addEventListener("blur", () => pone(true)); });
-      const suena = repro && repro.m === m;
-      f.append(pt, nom, el("small", { className: m.toques ? "mal" : "", textContent: datosDe(m) + (m.toques ? " · no vale: chocó" + (m.con && m.con.length ? " con " + m.con.join(", ") : "") : m.calc ? "" : " · sin choques") + (m.holgura != null && isFinite(m.holgura) ? " · holgura " + Math.round(m.holgura * 100) + " cm" : "") }),
+      const suena = repro && repro.m === m, sg = el("select", { className: "grMem", title: "Meterla en un grupo" });
+      sg.append(el("option", { value: "", textContent: m.grupo ? "Sacar del grupo" : "Grupo…" }), ...gruposMem().map((g) => el("option", { value: g, textContent: g })), el("option", { value: "+", textContent: "Grupo nuevo" })); sg.value = m.grupo || "";
+      sg.addEventListener("change", () => { if (sg.value === "+") { let n = 1; while (gruposMem().includes("Grupo " + n)) n++; m.grupo = "Grupo " + n; } else if (sg.value) m.grupo = sg.value; else delete m.grupo; guardaMems(); pintaBotonesMan(); });
+      f.append(pt, nom, sg, el("small", { className: m.toques ? "mal" : "", textContent: datosDe(m) + (m.toques ? " · no vale: chocó" + (m.con && m.con.length ? " con " + m.con.join(", ") : "") : m.calc ? "" : " · sin choques") + (m.holgura != null && isFinite(m.holgura) ? " · holgura " + Math.round(m.holgura * 100) + " cm" : "") }),
         Object.assign(bt(suena ? "■" : "▶", () => (suena ? paraRepro() : reproduce(m)), suena), { className: "mini", title: suena ? "Parar" : "Repetirla: el coche la recorre" }),
         Object.assign(bt("", () => { m.ve = !m.ve; guardaMems(); pintaRastros(); pintaBotonesMan(); }), { className: "mini", innerHTML: m.ve ? OJO_SI : OJO_NO, title: m.ve ? "Su rastro se ve: tocar para esconderlo" : "Su rastro está escondido: tocar para verlo" }),
         Object.assign(bt("✕", () => { if (repro && repro.m === m) paraRepro(); memorias.splice(memorias.indexOf(m), 1); guardaMems(); pintaRastros(); pintaBotonesMan(); }), { className: "mini quita", title: "Borrarla" }));
-      caja.append(f);
+      return f;
+    };
+    for (const m of memorias) if (!m.grupo) caja.append(filaMem(m));
+    for (const g of gruposMem()) {                                    // los grupos: se pliegan, se ven o se esconden enteros, se pintan de un color y se renombran, como los de Referencias
+      const las = memorias.filter((m) => m.grupo === g), ven = las.some((m) => m.ve), pleg = plegadosMem.has(g), cab = el("div", { className: "mem cabMem" });
+      const pt = el("input", { type: "color", className: "colMem", value: /^#[0-9a-f]{6}$/i.test(las[0].color) ? las[0].color : "#4fd08a", title: "Un color para todo el grupo" });
+      pt.addEventListener("input", () => { for (const m of las) m.color = pt.value; pintaRastros(); pide(); }); pt.addEventListener("change", () => { for (const m of las) m.color = pt.value; guardaMems(); pintaBotonesMan(); });
+      const nom = Object.assign(bt((pleg ? "▸ " : "▾ ") + g + " · " + las.length, () => { if (pleg) plegadosMem.delete(g); else plegadosMem.add(g); pintaBotonesMan(); }), { className: "nom", title: pleg ? "Desplegar el grupo" : "Plegar el grupo" });
+      const renombra = () => { const i = el("input", { type: "text", value: g, maxLength: 30 }); let hecho = false; nom.replaceWith(i); i.focus(); i.select();
+        const pone = (si) => { if (hecho) return; hecho = true; const n = i.value.trim(); if (si && n && n !== g) { for (const m of las) m.grupo = n; if (pleg) { plegadosMem.delete(g); plegadosMem.add(n); } guardaMems(); } pintaBotonesMan(); };
+        i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") pone(true); else if (e.key === "Escape") pone(false); }); i.addEventListener("blur", () => pone(true)); };
+      cab.append(pt, nom, Object.assign(bt("✎", renombra), { className: "mini", title: "Cambiarle el nombre al grupo" }),
+        Object.assign(bt("", () => { for (const m of las) m.ve = !ven; guardaMems(); pintaRastros(); pintaBotonesMan(); }), { className: "mini", innerHTML: ven ? OJO_SI : OJO_NO, title: ven ? "Esconder los rastros del grupo" : "Ver los rastros del grupo" }),
+        Object.assign(bt("⤫", () => { for (const m of las) delete m.grupo; plegadosMem.delete(g); guardaMems(); pintaBotonesMan(); }), { className: "mini", title: "Deshacer el grupo (las maniobras se quedan)" }));
+      caja.append(cab); if (!pleg) for (const m of las) { const f = filaMem(m); f.classList.add("enGrupo"); caja.append(f); }
     }
     const pl = plazaMeta();
     caja.append(el("div", { className: "grupo" }, calculando ? el("span", { textContent: "Calculando cómo aparcar… (" + calculando.paso + " de 3)" }) : Object.assign(bt("Calcular cómo aparcar", () => calculaAparcar()), { title: "Con lo que hay montado: dice si el coche entra en la plaza y cuál es la mejor manera, sin tocar nada" }),
@@ -2922,6 +2939,11 @@ body:not(.refSim) :is(#refBoton, #refMedidas, #refCuadricula, #refEdicion, #refC
 body.refSim #vistas > :not(#refBoton, #refMedidas, #refCuadricula, #refEdicion, #refConducir, #refManiobras, #mandoBoton, #refSimSale) { display: none !important; }
 #refSim { border-color: var(--acento, #ffb224); } #refSimSale { color: var(--acento, #ffb224); }
 .refV .mem small.mal { color: #ff8a8a; }
+.refV .mem select.grMem { flex: none; width: 74px; padding: 2px 2px; font: 500 11px var(--cuerpo); color: var(--tenue, #9aa4ad); background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; }
+.refV .mem select.grMem option { color: #14171a; }
+.refV .mem.cabMem { margin-top: 7px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.1); } .refV .mem.cabMem .nom { font-weight: 600; }
+.refV .mem.enGrupo { margin-left: 14px; } .refV .mem.enGrupo select.grMem { width: 58px; }
+.refV .mems .mem .nom { flex: 1 1 40px; }
 @media (orientation: landscape) and (max-height: 520px) {
   #abajo { left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; padding: 0 58px 6px 112px !important; justify-content: flex-end !important; pointer-events: none; }
   #abajo > * { pointer-events: auto; }
