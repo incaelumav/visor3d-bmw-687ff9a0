@@ -310,7 +310,7 @@ export function iniciaMando(v, opciones = {}) {
   // Si esta pestaña ya tenía una sala (se ha recargado el visor, o se ha pasado del coche al flycase), se vuelve a abrir sola: el móvil se reengancha sin leer otro QR.
   try {
     const s = limpiaSala(sessionStorage.getItem(GUARDA)), rec = sessionStorage.getItem(GUARDA + ".rec"); sessionStorage.removeItem(GUARDA + ".rec");
-    if (s.length >= 8) { arranca(s); setTimeout(() => { if (!canal || !canal.enlazado()) abre(true); }, 9000); }      // si tras recargar el móvil no vuelve solo, se abre el panel con el QR para enlazarlo otra vez
+    if (s.length >= 8) { arranca(s); setTimeout(() => { if ((!canal || !canal.enlazado()) && !/[?&](demo|promo)\b/.test(location.search)) abre(true); }, 9000); }      // si tras recargar el móvil no vuelve solo, se abre el panel con el QR para enlazarlo otra vez
     if (rec === "sim") { let n = 0; const t = setInterval(() => { const r = R(); if (r && r.simulacion) { clearInterval(t); r.simulacion(true); } else if (++n > 80) clearInterval(t); }, 250); }      // se refrescó desde el mando estando en Simulación: se vuelve a entrar
   } catch (err) { /* sin almacén */ }
 
