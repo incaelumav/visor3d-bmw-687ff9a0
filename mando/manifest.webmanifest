@@ -1,0 +1,19 @@
+{
+  "name": "Mando del visor 3D",
+  "short_name": "Mando 3D",
+  "description": "Maneja desde el móvil el visor 3D que está abierto en el ordenador.",
+  "lang": "es",
+  "dir": "ltr",
+  "start_url": "mando.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#1b1f23",
+  "theme_color": "#1b1f23",
+  "icons": [
+    { "src": "iconos/mando-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "iconos/mando-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "iconos/mando-512-mascara.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

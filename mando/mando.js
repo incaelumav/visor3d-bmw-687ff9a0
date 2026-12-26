@@ -2,7 +2,9 @@
 // Toda la pantalla es el mando: un dedo en la mitad izquierda desplaza la vista de la pantalla grande y en la derecha la gira (los dos a la vez valen;
 // dos dedos juntos acercan). En una esquina va la bola de vista, pequeña y movible; abajo, el plano en pequeño: al tocarlo se agranda y entonces se trabaja
 // dentro de él (un dedo mueve las figuras, el punto naranja las gira, dos dedos desplazan y acercan el plano). Los botones de las esquinas ("+" y menú)
-// se mantienen pulsados y abren burbujas con submenús: añadir figuras, vistas, medidas, malla, maniobras, aparcamientos, deshacer...
+// se mantienen pulsados y abren una bandeja de casillas con submenús: añadir figuras, vistas, medidas, malla, maniobras, aparcamientos, deshacer...
+// En el centro, entre las dos mitades, la franja de acercar y alejar (como la rueda del ratón). Arriba, el botón de pantalla completa.
+// La página se puede instalar como aplicación (manifest.webmanifest + sw.js); abierta desde su icono no trae código: se escribe o se pega, y se recuerda el último.
 // El mando no guarda nada suyo: pide cosas al visor y dibuja lo que el visor le cuenta. Los mensajes están descritos en enlace_visor.js.
 import { abreCanal, limpiaSala, salaBonita, VERSION } from "./canal.js";
 
@@ -11,12 +13,89 @@ const $ = (id) => document.getElementById(id), entre = (x, a, b) => Math.max(a, 
 const el = (tag, props, ...hijos) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...hijos); return e; };
 const dpr = Math.min(2, window.devicePixelRatio || 1);
 
-if (sala.length < 8) {
-  // Sin código en la dirección: se pide a mano.
-  $("entrada").hidden = false; const campo = $("codigo");
-  const entra = () => { const s = limpiaSala(campo.value); if (s.length < 8) { campo.focus(); return; } location.search = "?sala=" + s + (via === "bc" ? "&via=bc" : ""); };
-  $("bEntra").addEventListener("click", entra); campo.addEventListener("keydown", (e) => { if (e.key === "Enter") entra(); });
-} else inicia();
+// ---------- Hojas (suben desde abajo): las usan el mando y la pantalla del código ----------
+const hoja = $("hoja"), cuerpo = $("hojaCuerpo"), chips = $("hojaChips"); let hojaViva = "";
+const cierraHoja = () => { hoja.hidden = true; hojaViva = ""; };
+const montaHoja = (cual, titulo) => { const y = hojaViva === cual ? cuerpo.scrollTop : 0; hojaViva = cual; $("hojaTitulo").textContent = titulo; cuerpo.textContent = ""; chips.textContent = ""; chips.hidden = true; hoja.hidden = false; return y; };
+hoja.addEventListener("click", (e) => { if (e.target === hoja) cierraHoja(); }); $("hojaCierra").addEventListener("click", cierraHoja);
+const pulsa = (texto, alPulsar, puesto, menor) => { const b = el("button", { type: "button" }, texto); if (menor) b.append(el("small", { textContent: menor })); if (puesto != null) b.setAttribute("aria-pressed", String(!!puesto)); b.addEventListener("click", alPulsar); return b; };
+
+// ---------- La última pantalla con la que se enlazó (para no tener que volver a escribir el código) ----------
+const GUARDA = "mando.sala";
+const ultimaSala = () => { try { const q = JSON.parse(localStorage.getItem(GUARDA) || "null"), s = q && limpiaSala(q.s); if (s && s.length >= 8) return { sala: s, via: q.via === "bc" ? "bc" : "" }; } catch (err) { /* sin almacén */ } return null; };
+const guardaSala = () => { try { localStorage.setItem(GUARDA, JSON.stringify({ s: sala, via: via === "bc" ? "bc" : "", t: Date.now() })); } catch (err) { /* no se guarda */ } };
+// Lo que se escribe o se pega puede ser el código (con o sin guiones) o el enlace entero del QR (…/mando.html?sala=…): de los dos se saca la sala.
+function salaDe(texto) {
+  const t = String(texto || "").trim(), m = t.match(/[?&#]sala=([^&#\s]+)/i);
+  if (m) { let s = m[1]; try { s = decodeURIComponent(s); } catch (err) { /* se queda como viene */ } return { sala: limpiaSala(s), via: /[?&]via=bc\b/i.test(t) ? "bc" : "" }; }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /[/?=]/.test(t)) return { sala: "", via: "" };      // una dirección sin sala no vale
+  return { sala: limpiaSala(t), via: "" };
+}
+
+// ---------- Pantalla completa y aplicación ----------
+// Android (Chrome): el botón de arriba pone la página a pantalla completa, y además se puede instalar como aplicación.
+// iPhone: Safari no deja poner una página a pantalla completa; allí el botón explica cómo añadirla a la pantalla de inicio (así se abre sin barras).
+const raiz = document.documentElement, pideFS = raiz.requestFullscreen || raiz.webkitRequestFullscreen, saleFS = document.exitFullscreen || document.webkitExitFullscreen;
+const puedeFS = !!pideFS && (document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? true) !== false;
+const enFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const comoApp = () => matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone === true;      // abierta desde su icono
+const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const ICO_FS = ['<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>'];      // entrar y salir
+const bPantalla = $("bPantalla"); let instala = null;                // "instala": el ofrecimiento de instalar que da Chrome cuando la página cumple
+function pintaPantalla() {
+  const llena = enFS(), sinBarras = matchMedia("(display-mode: fullscreen)").matches;
+  bPantalla.hidden = puedeFS ? sinBarras && !llena : !(esIOS && !comoApp());
+  bPantalla.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICO_FS[llena ? 1 : 0] + "</svg>";
+  bPantalla.setAttribute("aria-pressed", String(llena)); bPantalla.title = llena ? "Salir de pantalla completa" : puedeFS ? "Pantalla completa" : "Cómo verlo a pantalla completa"; bPantalla.setAttribute("aria-label", bPantalla.title);
+  $("bApp").hidden = comoApp();
+}
+async function cambiaPantalla() {
+  if (!puedeFS) { abreApp(); return; }
+  try { if (enFS()) await saleFS.call(document); else await pideFS.call(raiz, { navigationUI: "hide" }); } catch (err) { abreApp(); }      // si el navegador no deja, se explica la otra manera
+}
+function abreApp() {
+  montaHoja("app", "Pantalla completa y aplicación"); const p = (t) => el("p", { textContent: t });
+  if (comoApp()) cuerpo.append(p("El mando ya está abierto como aplicación."));
+  else if (esIOS) cuerpo.append(p("En iPhone, Safari no deja poner una página a pantalla completa. Para verlo sin barras, añade el mando a la pantalla de inicio:"),
+    el("p", {}, "1. Pulsa ", el("b", { textContent: "Compartir" }), " (el cuadrado con la flecha hacia arriba)."), el("p", {}, "2. Elige ", el("b", { textContent: "Añadir a pantalla de inicio" }), "."),
+    p("3. Abre el mando desde ese icono y escribe o pega el código de la pantalla (se recuerda el último)."));
+  else {
+    if (puedeFS) cuerpo.append(el("p", {}, "El botón de arriba a la derecha pone el mando a ", el("b", { textContent: "pantalla completa" }), " (y lo quita)."));
+    cuerpo.append(instala ? p("También se puede instalar como aplicación: se abre desde su icono, sin la barra del navegador y tumbada.")
+      : el("p", {}, "Para instalarlo como aplicación, abre el menú del navegador (⋮) y elige ", el("b", { textContent: "Instalar aplicación" }), " o ", el("b", { textContent: "Añadir a pantalla de inicio" }), "."));
+  }
+  const fila = el("div", { className: "fila" });
+  if (puedeFS && !comoApp()) fila.append(pulsa(enFS() ? "Salir de pantalla completa" : "Pantalla completa", () => { cierraHoja(); cambiaPantalla(); }));
+  if (instala) fila.append(pulsa("Instalar aplicación", async () => { const q = instala; instala = null; cierraHoja(); try { await q.prompt(); } catch (err) { /* ya usado */ } pintaPantalla(); }));
+  if (fila.children.length) cuerpo.append(fila);
+}
+bPantalla.addEventListener("click", cambiaPantalla); $("bApp").addEventListener("click", abreApp);
+for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, pintaPantalla);
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); instala = e; if (hojaViva === "app") abreApp(); });
+window.addEventListener("appinstalled", () => { instala = null; pintaPantalla(); if (hojaViva === "app") cierraHoja(); });
+pintaPantalla();
+// Servicio mínimo para poder instalarla (sw.js): pide siempre a la red y solo tira de lo guardado si no hay conexión, así no se queda pegada una versión vieja.
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Mando: sin servicio de aplicación", err));
+
+if (sala.length < 8) pideCodigo(); else inicia();
+
+// Sin código en la dirección (la aplicación abierta desde su icono, o la página abierta a mano): se escribe o se pega, o se vuelve a la última pantalla.
+function pideCodigo() {
+  document.body.classList.add("sinSala"); $("entrada").hidden = false; $("aviso").hidden = true;
+  const campo = $("codigo"), pista = $("entradaPista"), ult = ultimaSala();
+  const va = (s, v) => { location.search = "?sala=" + s + (v === "bc" ? "&via=bc" : ""); };
+  const entra = () => {
+    const q = salaDe(campo.value);
+    if (q.sala.length < 8) { pista.textContent = campo.value.trim() ? "Ese código no vale: son 12 letras y cifras (o el enlace entero, con «sala=»)." : "Escribe o pega el código."; campo.focus(); return; }
+    va(q.sala, q.via || (via === "bc" ? "bc" : ""));
+  };
+  $("bEntra").addEventListener("click", entra); campo.addEventListener("keydown", (e) => { if (e.key === "Enter") entra(); }); campo.addEventListener("input", () => { pista.textContent = ""; });
+  if (navigator.clipboard && navigator.clipboard.readText) {         // "Pegar": lee el portapapeles (el navegador pide permiso) y, si trae un código o un enlace buenos, conecta
+    const bPega = $("bPega"); bPega.hidden = false;
+    bPega.addEventListener("click", async () => { try { const t = await navigator.clipboard.readText(); if (t) { campo.value = t.trim().slice(0, 300); if (salaDe(t).sala.length >= 8) entra(); else pista.textContent = "Lo copiado no es un código ni un enlace del mando."; } } catch (err) { pista.textContent = "El navegador no deja leer lo copiado: pégalo a mano en la casilla."; campo.focus(); } });
+  }
+  if (ult) { const b = $("bUltima"); b.hidden = false; b.append("Volver a la última pantalla: ", el("b", { textContent: salaBonita(ult.sala) })); b.addEventListener("click", () => va(ult.sala, ult.via || (via === "bc" ? "bc" : ""))); }
+}
 
 function inicia() {
   const OBJ = -1;                                                    // "elegida" vale OBJ cuando lo elegido es el objeto del visor (el coche escaneado)
@@ -31,7 +110,7 @@ function inicia() {
   let canal = null;                                                  // se abre al final, cuando todo lo demás está listo
   function alEstado(texto, si, f) {
     enlazado = si; fase = f; textoEstado = texto; document.body.classList.toggle("sinEnlace", !si);
-    if (si) { canal.manda({ t: "hola", v: VERSION }); luz(); } else ida = 0;
+    if (si) { canal.manda({ t: "hola", v: VERSION }); luz(); guardaSala(); } else ida = 0;
     pintaEstado(); botones(); pinta();
   }
   function pintaEstado() {
@@ -40,6 +119,8 @@ function inicia() {
     $("avisoMas").textContent = fase === "nohay" ? "Comprueba que el visor sigue abierto en el ordenador y que el código es " + salaBonita(sala) + "." : fase === "fuera" ? "" : fase === "error" ? "Hace falta internet en el móvil y en el ordenador para enlazarlos." : "Código " + salaBonita(sala);
   }
   $("bRetoma").addEventListener("click", () => canal.retoma());
+  const otroCodigo = () => { location.href = location.pathname + (via === "bc" ? "?via=bc" : ""); };      // vuelve a la pantalla de escribir el código
+  $("bOtro").addEventListener("click", otroCodigo);
   setInterval(() => {
     if (!canal) return; if (!canal.enlazado()) { if (via === "bc") canal.manda({ t: "hola", v: VERSION }); return; }
     const n = ++nPing; ecos.set(n, performance.now()); canal.manda({ t: "ping", n }, true); if (ecos.size > 20) ecos.delete(ecos.keys().next().value);
@@ -297,11 +378,7 @@ function inicia() {
   $("bQuita").addEventListener("click", quitaElegida); $("bCopia").addEventListener("click", () => { if (elegida > 0) canal.manda({ t: "copia", k: elegida }); });
 
   // ---------- Hojas ----------
-  const hoja = $("hoja"), cuerpo = $("hojaCuerpo"), chips = $("hojaChips"); let hojaViva = "";
-  const cierraHoja = () => { hoja.hidden = true; hojaViva = ""; };
-  const montaHoja = (cual, titulo) => { const y = hojaViva === cual ? cuerpo.scrollTop : 0; hojaViva = cual; $("hojaTitulo").textContent = titulo; cuerpo.textContent = ""; chips.textContent = ""; chips.hidden = true; hoja.hidden = false; return y; };
-  hoja.addEventListener("click", (e) => { if (e.target === hoja) cierraHoja(); }); $("hojaCierra").addEventListener("click", cierraHoja);
-  const pulsa = (texto, alPulsar, puesto, menor) => { const b = el("button", { type: "button" }, texto); if (menor) b.append(el("small", { textContent: menor })); if (puesto != null) b.setAttribute("aria-pressed", String(!!puesto)); b.addEventListener("click", alPulsar); return b; };
+  // (montaHoja, cierraHoja y pulsa están arriba, fuera de inicia: también los usa la pantalla del código)
 
   // Añadir: el catálogo lo manda el visor, así que lo que se añada al visor aparece aquí sin tocar el mando.
   const CATS = { personas: "Personas", ninos: "Niños", perros: "Perros", maletas: "Maletas", bebe: "Bebé", calle: "Calle", varios: "Cosas", medida: "A medida", coches: "Coches", vehiculos: "Vehículos" };
@@ -345,7 +422,8 @@ function inicia() {
     const linea = (a, b) => el("p", {}, a + ": ", el("b", { textContent: b })), pRuta = linea("Camino", "…");
     cuerpo.append(linea("Estado", enlazado ? "enlazado" : textoEstado), linea("Código", salaBonita(sala)), linea("Ida y vuelta", ida ? ida.toFixed(ida < 10 ? 1 : 0).replace(".", ",") + " ms" : "sin medir"), pRuta);
     if (versionVisor !== VERSION) cuerpo.append(el("p", { textContent: "El visor y el mando son de versiones distintas (" + versionVisor + " y " + VERSION + "). Si algo no responde, recarga las dos páginas." }));
-    cuerpo.append(el("div", { className: "fila" }, pulsa("Volver a conectar", () => { canal.retoma(); cierraHoja(); }), pulsa("Poner otro código", () => { location.href = location.pathname + (via === "bc" ? "?via=bc" : ""); })));
+    cuerpo.append(el("div", { className: "fila" }, pulsa("Volver a conectar", () => { canal.retoma(); cierraHoja(); }), pulsa("Poner otro código", otroCodigo)));
+    if (!comoApp()) cuerpo.append(el("div", { className: "fila", style: "margin-top:8px" }, pulsa("Pantalla completa y aplicación", abreApp)));
     const r = enlazado ? await canal.ruta() : ""; pRuta.lastChild.textContent = r || (enlazado ? "sin dato" : "sin enlace");
   }
   elEstado.addEventListener("click", abreEnlace);
@@ -361,7 +439,7 @@ function inicia() {
 
   // ---------- La bola se lleva de sitio cogiéndola del asa; se acuerda de dónde se dejó ----------
   const bc = $("bolaCaja"), asa = $("bolaAsa"); let asaA = null, bolaEn = null;
-  const ponBola = () => { if (!bolaEn) return; const w = bc.offsetWidth || 92; bc.style.left = entre(bolaEn[0] * innerWidth, 8, innerWidth - w - 8) + "px"; bc.style.top = entre(bolaEn[1] * innerHeight, 40, innerHeight - w - 8) + "px"; bc.style.right = "auto"; };
+  const ponBola = () => { if (!bolaEn) return; const w = bc.offsetWidth || 92; bc.style.left = entre(bolaEn[0] * innerWidth, 8, innerWidth - w - 8) + "px"; bc.style.top = entre(bolaEn[1] * innerHeight, document.querySelector("header").offsetHeight + 2, innerHeight - w - 8) + "px"; bc.style.right = "auto"; };
   try { const q = JSON.parse(localStorage.getItem("mando.bola") || "null"); if (Array.isArray(q) && q.length === 2) { bolaEn = q; ponBola(); } } catch (err) { /* sin sitio guardado */ }
   asa.addEventListener("pointerdown", (e) => { e.preventDefault(); try { asa.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ } const r = bc.getBoundingClientRect(); asaA = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top }; });
   asa.addEventListener("pointermove", (e) => { if (!asaA || e.pointerId !== asaA.id) return; bolaEn = [(e.clientX - asaA.dx) / innerWidth, (e.clientY - asaA.dy) / innerHeight]; ponBola(); pinta(); });
@@ -397,23 +475,63 @@ function inicia() {
   tq.addEventListener("pointerup", sueltaT); tq.addEventListener("pointercancel", sueltaT);
   tq.addEventListener("wheel", (e) => { e.preventDefault(); if (!enlazado) return; cam.r = entre(cam.r * Math.exp(e.deltaY * 0.0012), S.lim.rMin, S.lim.rMax); mandaCam(); pinta(); }, { passive: false });      // con ratón, para probar
 
-  // ---------- Abanicos de las esquinas: se mantiene el botón, salen burbujas y se desliza el dedo hasta la que se quiere (las que llevan más cosas se abren al pararse encima) ----------
+  // ---------- La franja del centro: deslizar el dedo arriba acerca y abajo aleja, como la rueda del ratón ----------
+  // Manda lo mismo que el pellizco de dos dedos (la cámara entera, con su distancia): el visor no nota la diferencia. Una vez cogida, el dedo puede salirse de la franja.
+  const rueda = $("rueda"), surcos = rueda.querySelector(".surcos"); let rz = null, rzGiro = 0;
+  const zoomPor = (f) => { cam.r = entre(cam.r * f, S.lim.rMin, S.lim.rMax); mandaCam(); pinta(); };
+  rueda.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); if (!enlazado || S.demo || rz) return; try { rueda.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+    rz = { id: e.pointerId, y: e.clientY }; rueda.classList.add("viva");
+  });
+  rueda.addEventListener("pointermove", (e) => {
+    if (!rz || e.pointerId !== rz.id) return; const dy = e.clientY - rz.y; if (!dy) return; rz.y = e.clientY;
+    rzGiro += dy; surcos.style.backgroundPositionY = (rzGiro % 9) + "px";      // los surcos corren con el dedo, como una rueda que gira
+    zoomPor(Math.exp(dy * 0.011));                                   // unos 100 px de recorrido: el triple de cerca (o de lejos)
+  });
+  const sueltaR = (e) => { if (!rz || e.pointerId !== rz.id) return; rz = null; rueda.classList.remove("viva"); mandaCam.ya(); };
+  rueda.addEventListener("pointerup", sueltaR); rueda.addEventListener("pointercancel", sueltaR);
+  rueda.addEventListener("wheel", (e) => { e.preventDefault(); if (!enlazado || S.demo) return; rzGiro -= Math.sign(e.deltaY) * 3; surcos.style.backgroundPositionY = (rzGiro % 9) + "px"; zoomPor(Math.exp(e.deltaY * 0.0012)); }, { passive: false });      // con ratón
+
+  // ---------- Menús de las esquinas: se mantiene el botón, sale una bandeja de casillas ordenadas y se desliza el dedo hasta la que se quiere ----------
+  // (las que llevan más cosas, "▸", se abren al pararse encima). También vale tocar: un toque corto deja la bandeja abierta y se elige tocando.
+  // Antes eran burbujas en abanico; con el móvil tumbado y la barra del navegador (unos 260 px de alto) se montaban unas sobre otras. La bandeja reparte
+  // las casillas en filas iguales, junto al botón, y encoge lo que haga falta para caber siempre. "fan" conserva el nombre y la forma (fan.pos[i] = { x, y, it, b }).
   const ICO = { pared: '<rect x="3" y="6" width="18" height="12"/><path d="M3 10h18M3 14h18M9 6v4M15 6v4M6 10v4M12 10v4M18 10v4M9 14v4M15 14v4"/>', columna: '<path d="M7 4h10M7 20h10M9.5 4v16M14.5 4v16"/>', bordillo: '<path d="M3 16h8v-4h10"/><path d="M3 20h18"/>', rampa: '<path d="M3 19h18V8z"/><path d="M9 14.5l4-2.1"/>', plaza: '<path d="M7 19V5h10v14"/><path d="M10.5 15.5v-6h2a1.8 1.8 0 0 1 0 3.6h-2"/>', plazas: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M10 17V8h3.2a2.6 2.6 0 0 1 0 5.2H10"/>', bulto: '<rect x="5" y="7" width="14" height="12" rx="1.5"/><path d="M5 11h14M10.5 14h3"/>', techo: '<path d="M2.5 8h19M5 8v11M19 8v11"/>', techos: '<path d="M2.5 12.5L12 5l9.5 7.5"/><path d="M5.5 10.5V19h13v-8.5"/>', personas: '<circle cx="9" cy="4.6" r="2.2"/><path d="M9 7v7.2M5 10h8M9 14.2l-3.2 6M9 14.2l3.2 6"/><circle cx="18" cy="10.4" r="1.6"/><path d="M18 12.2v4.4M15.4 14h5.2M18 16.6l-2 3.6M18 16.6l2 3.6"/>', vehiculos: '<path d="M4.7 15.6H3v-3.3l2.6-.8 2.2-3.6h7l3.2 3.6 3 1v3.1h-2"/><path d="M8.7 15.6h6.3"/><circle cx="6.7" cy="15.8" r="2"/><circle cx="17" cy="15.8" r="2"/>', perros: '<circle cx="7" cy="9" r="1.8"/><circle cx="12" cy="6.3" r="1.8"/><circle cx="17" cy="9" r="1.8"/><path d="M12 11.5c-3 0-5.2 2.6-5.2 5 0 1.6 1.2 2.6 2.7 2.6 1 0 1.6-.5 2.5-.5s1.5.5 2.5.5c1.5 0 2.7-1 2.7-2.6 0-2.4-2.2-5-5.2-5z"/>', maletas: '<rect x="5" y="8" width="14" height="11" rx="2"/><path d="M9 8V5.5h6V8M9 12v3M15 12v3"/>', bebe: '<path d="M5 11a7 7 0 0 1 7-7v7z"/><path d="M5 11h13.5a6.6 6.6 0 0 1-6.7 5A6.6 6.6 0 0 1 5 11zM18.5 11L21 6.5"/><circle cx="8.5" cy="19" r="1.5"/><circle cx="15.5" cy="19" r="1.5"/>', calle: '<path d="M9 21V7.5A4.5 4.5 0 0 1 13.5 3H15M6.5 21h5"/><path d="M15 3h4.5l-.9 3.2h-2.7z"/>', varios: '<path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z"/><path d="M4 7.2l8 4.3 8-4.3M12 11.5V21"/>', medida: '<path d="M3 16.5L16.5 3 21 7.5 7.5 21zM7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/>', mas: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>', lista: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', atras: '<path d="M15 5l-7 7 7 7"/>', vista: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>', plano: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h8v7M11 5v3"/>', medidas: '<path d="M3 16.5L16.5 3 21 7.5 7.5 21zM7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/>', malla: '<path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>', maniobras: '<path d="M4 6h10M4 12h7M4 18h10"/><path d="M16 9l5 3-5 3z"/>', calcular: '<circle cx="5" cy="18.5" r="2"/><path d="M7 18.5h6.5a4 4 0 0 0 0-8H11a3 3 0 0 1 0-6h7"/><path d="M15.5 2l3 2.5-3 2.5"/>', sitio: '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v9.5h4.2v-5.2h3.6v5.2H18V10"/>', borrar: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', elegido: '<path d="M5 3l14 8-6 2-2 6z"/>', girar: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.8v4.6h-4.6"/>', duplicar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>', deshacer: '<path d="M8 6L3 11l5 5"/><path d="M3 11h11a5 5 0 0 1 0 10h-3"/>', rehacer: '<path d="M16 6l5 5-5 5"/><path d="M21 11H10a5 5 0 0 0 0 10h3"/>', demo: '<path d="M7 4l13 8-13 8z"/>', enlace: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>' };
   const icoDe = (k) => (ICO[k] ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICO[k] + "</svg>" : "");
   const ab = $("abanico"); let fan = null;
   function pintaFan() {
-    ab.textContent = ""; if (!fan) { ab.hidden = true; return; } ab.hidden = false;
-    const r = fan.boton.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2, s = Math.min(1, (oy - 50) / 268, (innerWidth - 70) / 272), R = [90 * s, 165 * s, 240 * s], CAP = [2, 4, 6];
-    const items = fan.pila.length ? [{ t: "Atrás", i: "atras", atras: true }, ...fan.items] : fan.items; fan.pos = []; let k = 0;
-    for (let a = 0; a < 3 && k < items.length; a++) for (let j = 0; j < CAP[a] && k < items.length; j++, k++) {
-      const it = items[k], th = (j + 0.5) / CAP[a] * Math.PI / 2, x = ox + (fan.izq ? 1 : -1) * R[a] * Math.cos(th), y = oy - R[a] * Math.sin(th);
-      const b = el("div", { className: "b" + (it.apagado ? " apagado" : "") + (it.puesto ? " puesto" : "") }); b.innerHTML = it.img ? "" : icoDe(it.i); if (it.img) b.append(el("img", { src: it.img, alt: "" })); b.append(el("span", { textContent: it.t + (it.sub ? " ▸" : "") }));
-      b.style.left = x.toFixed(1) + "px"; b.style.top = y.toFixed(1) + "px"; ab.append(b); fan.pos.push({ x, y, it, b });
-    }
-    if (fan.pila.length) { const t = el("div", { className: "tit", textContent: fan.titulo || "" }); t.style[fan.izq ? "left" : "right"] = (fan.izq ? r.left : innerWidth - r.right) + "px"; t.style.top = Math.max(4, oy - 268 * s - 4) + "px"; ab.append(t); }
+    ab.textContent = ""; for (const q of [$("bMas"), $("bMenu")]) q.classList.toggle("abierto", !!fan && fan.boton === q);
+    if (!fan) { ab.hidden = true; return; } ab.hidden = false;
+    const r = fan.boton.getBoundingClientRect(), W = innerWidth, n = Math.max(1, fan.items.length), sub = fan.pila.length > 0, izq = fan.izq;
+    const mI = Math.max(8, $("bMenu").getBoundingClientRect().left), mD = Math.max(8, W - $("bMas").getBoundingClientRect().right);      // márgenes de los lados (cuentan la muesca del móvil)
+    const mg = 8, hu = 6, p = 8, tH = 20, AT = 46, aW = sub ? AT + hu : 0;      // separación, hueco entre casillas, borde de la bandeja, alto del título y ancho de "Atrás"
+    // Dos sitios posibles: al lado del botón, entre los dos botones de esquina (móvil tumbado), o encima de él, a todo lo ancho (móvil de pie).
+    // Se prueba primero el que toca y con casillas anchas; si las filas no caben a lo alto, se estrechan las casillas (caben más por fila) o se cambia de sitio.
+    const cabe = (x0, x1, pie, wMin) => {
+      const gW = x1 - x0 - 2 * p - aW, cMax = Math.max(1, Math.floor((gW + hu) / (wMin + hu))), filas = Math.ceil(n / cMax), cols = Math.ceil(n / filas);
+      return { x0, x1, pie, filas, cols, w: Math.min(88, Math.floor((gW - (cols - 1) * hu) / cols)), h: Math.min(60, Math.floor((pie - mg - 2 * p - tH - (filas - 1) * hu) / filas)) };
+    };
+    const sitios = [(wMin) => cabe(mI + r.width + mg, W - mD - r.width - mg, r.bottom, wMin), (wMin) => cabe(mI, W - mD, r.top - mg, wMin)]; if (W < innerHeight) sitios.reverse();
+    let geo = null; for (const wMin of [76, 66, 56]) { for (const s of sitios) { const q = s(wMin); if (q.w >= 48 && (!geo || q.h > geo.h)) geo = q; if (geo && geo.h >= 46) break; } if (geo && geo.h >= 46) break; }
+    if (!geo) geo = sitios[0](56); geo.h = Math.max(30, geo.h); geo.w = Math.max(40, geo.w);
+    const { filas, cols, w, h } = geo, ancho = 2 * p + aW + cols * w + (cols - 1) * hu, alto = 2 * p + tH + filas * h + (filas - 1) * hu, y = geo.pie - alto; let x = izq ? geo.x0 : geo.x1 - ancho;
+    // Que no tape la bola de vista (que puede estar en cualquier sitio): si la pisa, la bandeja se corre a un lado, si hay sitio.
+    const bo = bc.getBoundingClientRect(), pisa = (xx) => xx < bo.right + 6 && xx + ancho > bo.left - 6 && y < bo.bottom + 6 && y + alto > bo.top - 6;
+    if (pisa(x)) { const ops = (izq ? [bo.right + 6, bo.left - 6 - ancho] : [bo.left - 6 - ancho, bo.right + 6]).filter((xx) => xx >= geo.x0 - 0.5 && xx + ancho <= geo.x1 + 0.5); if (ops.length) x = ops[0]; }
+    const caja = el("div", { className: "caja" }), tit = el("div", { className: "tit" }); Object.assign(caja.style, { left: x + "px", top: y + "px", width: ancho + "px", height: alto + "px" });
+    tit.append(izq ? "Menú" : "Añadir"); if (sub) tit.append(" › ", el("b", { textContent: fan.titulo || "" })); tit.style.textAlign = izq ? "left" : "right"; caja.append(tit); ab.append(caja);
+    ab.classList.toggle("bajo", h < 54); fan.pos = []; fan.caja = { x, y, w: ancho, h: alto };
+    const pon = (it, bx, by, bw, bh, clase) => {
+      const b = el("div", { className: "b" + clase + (it.apagado ? " apagado" : "") + (it.puesto ? " puesto" : "") + (it.sub ? " sub" : "") }); b.innerHTML = it.img ? "" : icoDe(it.i); if (it.img) b.append(el("img", { src: it.img, alt: "" })); b.append(el("span", { textContent: it.t }));
+      Object.assign(b.style, { left: bx + "px", top: by + "px", width: bw + "px", height: bh + "px" }); ab.append(b); fan.pos.push({ x: bx + bw / 2, y: by + bh / 2, w: bw, h: bh, it, b });
+    };
+    const gx = x + p + (izq ? aW : 0), gy = y + p + tH;
+    if (sub) pon({ t: "Atrás", i: "atras", atras: true }, izq ? x + p : x + ancho - p - AT, gy, AT, alto - 2 * p - tH, " atras");      // "Atrás": una casilla alta en el lado del botón, a mano del dedo
+    fan.items.forEach((it, k) => pon(it, gx + (k % cols) * (w + hu), gy + Math.floor(k / cols) * (h + hu), w, h, ""));
   }
   const cierraFan = () => { if (!fan) return; clearTimeout(fan.tSub); fan = null; pintaFan(); };
-  const enFan = (e) => { let m = -1, dm = 38; if (fan) fan.pos.forEach((p, i) => { const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < dm && !p.it.apagado) { dm = d; m = i; } }); return m; };
+  const enFan = (e) => { let m = -1; if (fan) fan.pos.forEach((q, i) => { if (!q.it.apagado && Math.abs(e.clientX - q.x) <= q.w / 2 + 3 && Math.abs(e.clientY - q.y) <= q.h / 2 + 3) m = i; }); return m; };      // la casilla bajo el dedo (el hueco entre dos cuenta para la más cercana)
+  const enCaja = (e) => !!fan && !!fan.caja && e.clientX >= fan.caja.x && e.clientX <= fan.caja.x + fan.caja.w && e.clientY >= fan.caja.y && e.clientY <= fan.caja.y + fan.caja.h;
   const marcaFan = (i) => { if (!fan || i === fan.sobre) return; if (fan.pos[fan.sobre]) fan.pos[fan.sobre].b.classList.remove("on"); if (fan.pos[i]) fan.pos[i].b.classList.add("on"); fan.sobre = i; };
   function entraFan(it, e) {
     if (it.atras) { fan.items = fan.pila.pop(); fan.titulo = ""; } else { fan.pila.push(fan.items); fan.items = typeof it.sub === "function" ? it.sub() : it.sub; fan.titulo = it.t; }
@@ -421,7 +539,8 @@ function inicia() {
   }
   function eligeFan(it) { if (it.sub || it.atras) { entraFan(it); return; } cierraFan(); it.h(); }
   for (const [id, lista] of [["bMas", () => itemsMas()], ["bMenu", () => itemsMenu()]]) { const b = $(id);
-    b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!enlazado) return; try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!enlazado) return; if (fan && !fan.gesto && fan.boton === b) { cierraFan(); return; }      // con la bandeja abierta, tocar su botón la cierra
+      try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
       fan = { boton: b, izq: id === "bMenu", items: lista(), pila: [], id: e.pointerId, x0: e.clientX, y0: e.clientY, gesto: true, sobre: -1, mov: 0, ult: e }; pintaFan(); }); }
   window.addEventListener("pointermove", (e) => {
     if (!fan || !fan.gesto || e.pointerId !== fan.id) return; fan.ult = e; fan.mov = Math.max(fan.mov, Math.hypot(e.clientX - fan.x0, e.clientY - fan.y0));
@@ -434,7 +553,8 @@ function inicia() {
     const i = fan.ancla ? -1 : enFan(e); if (i >= 0) eligeFan(fan.pos[i].it); else if (fan.mov > 34 && !fan.ancla) cierraFan();      // un toque corto lo deja abierto para elegir tocando
   };
   window.addEventListener("pointerup", finFan, true); window.addEventListener("pointercancel", finFan, true);
-  ab.addEventListener("pointerdown", (e) => { if (!fan || fan.gesto) return; e.preventDefault(); const i = enFan(e); if (i >= 0) eligeFan(fan.pos[i].it); else cierraFan(); });
+  ab.addEventListener("pointerdown", (e) => { if (!fan || fan.gesto) return; e.preventDefault(); const i = enFan(e); if (i >= 0) eligeFan(fan.pos[i].it); else if (!enCaja(e)) cierraFan(); });      // tocar fuera de la bandeja la cierra
+  window.addEventListener("resize", () => { if (fan) { fan.sobre = -1; pintaFan(); } });
 
   const OBRA = { pared: ["Pared", "pared"], columna: ["Columna", "columna"], bordillo: ["Bordillo", "bordillo"], rampa: ["Rampa", "rampa"], plaza: ["Plaza", "plaza"], mueble: ["Bulto", "bulto"], techo: ["Techo", "techo"], tejado: ["Tejado", "techos"] };
   const CATS_FAN = [["construir", "Construir", "pared"], ["personas", "Personas", "personas"], ["vehiculos", "Vehículos", "vehiculos"], ["perros", "Perros", "perros"], ["maletas", "Maletas", "maletas"], ["bebe", "Bebé", "bebe"], ["calle", "Calle", "calle"], ["varios", "Cosas", "varios"], ["medida", "A medida", "medida"]];
@@ -455,7 +575,7 @@ function inicia() {
     if (S.puede.medidas) l.push({ t: "Medidas", i: "medidas", puesto: !!S.med, h: orden({ t: "medidas", si: S.med ? 0 : 1 }) });
     if (S.puede.cuad) l.push({ t: "Malla", i: "malla", puesto: !!S.cuad, h: orden({ t: "cuad", si: S.cuad ? 0 : 1 }) });
     if (S.puede.maniobras) { const m = S.man.hay ? S.man.tipo || "otra" : "", man = (tipo, t) => ({ t, i: "maniobras", puesto: m === tipo, h: orden({ t: "maniobra", tipo: m === tipo ? "" : tipo }) });
-      l.push({ t: "Maniobras", i: "maniobras", sub: [{ t: "¿Cabe? Calcular", i: "calcular", h: orden({ t: "calcula" }) }, man("giro", "Círculo de giro"), man("linea", "Aparcar en línea"), man("calle", "Dar la vuelta"), { t: "Coche a su sitio", i: "sitio", h: orden({ t: "coche", casa: 1 }) }] }); }
+      l.push({ t: "Maniobras", i: "maniobras", sub: [{ t: "Calcular cómo aparcar", i: "calcular", h: orden({ t: "calcula" }) }, man("giro", "Círculo de giro"), man("linea", "Aparcar en línea"), man("calle", "Dar la vuelta"), { t: "Coche a su sitio", i: "sitio", h: orden({ t: "coche", casa: 1 }) }] }); }
     if (S.puede.aparcar) { const ap = (tipo, t) => ({ t, i: "plazas", puesto: S.apar === tipo, h: orden({ t: "aparca", tipo: S.apar === tipo ? "" : tipo }) });
       l.push({ t: "Aparcam.", i: "plazas", sub: [ap("bateria", "En batería"), ap("linea", "En línea"), ap("espiga", "En espiga"), ap("garaje", "Garaje"), { t: "Quitarlo", i: "borrar", apagado: !S.apar, h: orden({ t: "aparca", tipo: "" }) }] }); }
     l.push({ t: "Elegido", i: "elegido", apagado: !hay, sub: [{ t: "Girar ⟲", i: "girar", h: () => giraElegida(Math.PI / 12) }, { t: "Girar ⟳", i: "girar", h: () => giraElegida(-Math.PI / 12) }, { t: "Duplicar", i: "duplicar", apagado: obj, h: () => canal.manda({ t: "copia", k: elegida }) }, { t: obj ? "A su sitio" : "Quitar", i: "borrar", h: quitaElegida }] });
@@ -465,7 +585,11 @@ function inicia() {
   }
 
   let pedido = false; function pinta() { if (pedido) return; pedido = true; requestAnimationFrame(() => { pedido = false; pintaPlano(); pintaBola(); }); }
-  window.addEventListener("resize", pinta); ponZoom(); botones(); pintaEstado(); pinta();
+  // Al cambiar el tamaño de la pantalla (girar el móvil, pantalla completa, la barra del navegador que se esconde) el plano cambia de tamaño poco a poco:
+  // se repinta mientras dura, para que el dibujo no se quede estirado con las medidas de antes.
+  let tTam = 0; const alCambiarTam = () => { const t0 = performance.now(); clearTimeout(tTam); (function sigue() { pinta(); if (performance.now() - t0 < 400) tTam = setTimeout(sigue, 40); })(); };
+  window.addEventListener("resize", alCambiarTam); for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, () => { ponBola(); alCambiarTam(); });
+  ponZoom(); botones(); pintaEstado(); pinta();
   canal = abreCanal({ sala, papel: "mando", via, recibe, estado: alEstado });
   window.__mando = { fan: () => fan, itemsMas, itemsMenu, planoGrande, S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
 }

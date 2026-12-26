@@ -341,7 +341,7 @@ export function iniciaPromo(v, api) {
     await Promise.all([desliza(tq, d1, 1, 190, 215, 300, 150, 2.2), desliza(tq, d2, 2, 610, 190, 500, 215, 2.2)]); await Promise.all([desliza(tq, d1, 1, 300, 150, 170, 190, 1.8), desliza(tq, d2, 2, 500, 215, 640, 170, 1.8)]);
     toca(tq, "pointerup", 1, 170, 190); toca(tq, "pointerup", 2, 640, 170); d1.style.opacity = 0; d2.style.opacity = 0; await espera(0.4);
     corte(); await d.mira(-40, 32, 2.9, 0.5, 0.25, [0, -2.7]); await espera(0.4);
-    marca("movil_mas", 1); rot("Móvil", "Añadir cosas con un dedo", "Se mantiene el «+», se desliza por las burbujas y se suelta.");
+    marca("movil_mas", 1); rot("Móvil", "Añadir cosas con un dedo", "Se mantiene el «+», se desliza por las casillas y se suelta.");
     const bMas = fd.getElementById("bMas"), rb = bMas.getBoundingClientRect(), bx = rb.left + rb.width / 2, by = rb.top + rb.height / 2; d1.style.opacity = 1; pon(d1, bx, by); toca(bMas, "pointerdown", 1, bx, by); await espera(0.7);
     let fan = fw.__mando.fan(), it = fan && fan.pos.find((q) => q.it.t === "Vehículos");
     if (it) { await desliza(bMas, d1, 1, bx, by, it.x, it.y, 0.16); await espera(0.9); fan = fw.__mando.fan(); const hoja = fan && (fan.pos.find((q) => /Mégane II/.test(q.it.t)) || fan.pos.find((q) => q.it.img));
