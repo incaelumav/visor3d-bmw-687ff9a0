@@ -10,7 +10,7 @@
 //      c.manda(mensaje)          orden que tiene que llegar sí o sí (añadir, quitar...)
 //      c.manda(mensaje, true)    dato que caduca enseguida (cámara, arrastre): si se pierde uno, vale el siguiente
 //      c.enlazado()  c.cierra()  c.retoma()  c.ruta()
-// fase: "cargando" | "esperando" | "buscando" | "nohay" | "enlazado" | "cortado" | "fuera" | "ocupada" | "error"
+// fase: "cargando" | "esperando" | "buscando" | "nohay" | "sinpaso" | "enlazado" | "cortado" | "fuera" | "ocupada" | "error"
 
 export const VERSION = 1;                                            // se manda en el saludo: el visor local y el mando publicado pueden no ir a la par
 
@@ -63,7 +63,10 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
     di(papel === "visor" ? "Esperando al móvil…" : "Buscando la pantalla…", false, papel === "visor" ? "esperando" : "buscando");
   } else {
     // ---------- Conexión directa, presentada por PeerJS ----------
-    let Peer = null, peer = null, con = null, pend = null, rapido = null, rapidoVivo = false, tPeer = -1e9, tCon = -1e9, tRec = -1e9, fallosId = 0, arrancando = false;
+    let Peer = null, peer = null, con = null, pend = null, rapido = null, rapidoVivo = false, tPeer = -1e9, tCon = -1e9, tRec = -1e9, fallosId = 0, arrancando = false, sinPaso = 0;
+    // Sin paso directo: los dos aparatos se han encontrado (el servicio de presentación funciona), pero sus redes no dejan abrir la conexión entre ellos.
+    // Pasa sobre todo con el móvil en datos y la pantalla en otra red: no hay repetidor gratuito que haga de puente. Se dice claro y se sigue intentando.
+    const noPasa = () => { sinPaso++; if (!enlazado && !fuera && !cerrado) di(papel === "visor" ? "Un móvil intenta enlazar, pero su red y esta no dejan conectar directamente" : "La pantalla está, pero no hay paso directo hasta ella", false, "sinpaso"); };
     const cierraCon = (c) => { if (!c) return; try { if (c._rap) c._rap.close(); } catch (err) { /* nada */ } try { c.close(); } catch (err) { /* nada */ } };
     // Canal rápido: un segundo canal de datos sobre la misma conexión, sin orden ni reenvíos, para lo que caduca (cámara, arrastre).
     // Se abre "acordado" (los dos lados lo crean con el mismo número) para que PeerJS no lo confunda con el suyo.
@@ -77,11 +80,12 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
     };
     const enlaza = (c) => {
       if (con && con !== c) { const viejo = con; if (papel === "visor") { try { viejo.send({ t: "_fuera" }); } catch (err) { /* nada */ } } setTimeout(() => cierraCon(viejo), 400); }     // un solo mando a la vez: manda el último
-      con = c; if (pend === c) pend = null; montaRapido(c); ultimo = ahora(); di("Enlazado", true, "enlazado");
+      con = c; if (pend === c) pend = null; sinPaso = 0; montaRapido(c); ultimo = ahora(); di("Enlazado", true, "enlazado");
     };
     const suelta = (c, texto) => { if (c !== con) return; con = null; rapido = null; rapidoVivo = false; cierraCon(c); if (!fuera) di(texto, false, "cortado"); };
     const prepara = (c) => {
-      c.on("open", () => { if (cerrado || fuera) { cierraCon(c); return; } enlaza(c); });
+      let abrio = false; c.on("open", () => { abrio = true; if (cerrado || fuera) { cierraCon(c); return; } enlaza(c); });
+      if (papel === "visor") setTimeout(() => { if (abrio || cerrado || c === con || enlazado) return; noPasa(); setTimeout(() => { if (!enlazado && !cerrado) di("Esperando al móvil…", false, "esperando"); }, 15000); }, 9000);      // llamó un móvil y a los 9 s la conexión sigue sin abrirse
       c.on("data", (m) => {
         if (c !== con) return;
         if (m && m.t === "_fuera" && papel === "mando") { fuera = true; con = null; rapido = null; cierraCon(c); di("Otro móvil ha tomado el mando", false, "fuera"); return; }
@@ -94,6 +98,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
       if (cerrado || fuera || !peer || !peer.open) return;
       cierraCon(pend); tCon = ahora();
       try { pend = peer.connect(idDeSala(sala), { reliable: true }); prepara(pend); } catch (err) { pend = null; console.warn("Mando: no se pudo llamar", err); }
+      const c = pend; try { const pc = c && c.peerConnection; if (pc) pc.addEventListener("iceconnectionstatechange", () => { if (c === pend && !c.open && pc.iceConnectionState === "failed") noPasa(); }); } catch (err) { /* sin aviso temprano: queda el de los 9 s */ }
     };
     const arrancaPeer = async () => {
       if (arrancando || cerrado || parado) return; arrancando = true; tPeer = ahora();
@@ -105,7 +110,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
       p.on("connection", (c) => { if (papel === "visor" && p === peer) prepara(c); else cierraCon(c); });
       p.on("error", (err) => {
         const tipo = err && err.type; if (p !== peer) return;
-        if (tipo === "peer-unavailable") { const q = pend; pend = null; cierraCon(q); if (!enlazado && !fuera) di("No encuentro la pantalla. ¿Está abierta?", false, "nohay"); return; }
+        if (tipo === "peer-unavailable") { const q = pend; pend = null; sinPaso = 0; cierraCon(q); if (!enlazado && !fuera) di("No encuentro la pantalla. ¿Está abierta?", false, "nohay"); return; }
         if (tipo === "unavailable-id") { if (++fallosId >= 4) { parado = true; di("El código ya está en uso", false, "ocupada"); } return; }      // pasa un momento al recargar el visor; si sigue, hay otra pestaña con la misma sala
         if (tipo === "browser-incompatible") { parado = true; di("Este navegador no puede enlazar", false, "error"); return; }
         console.warn("Mando: fallo al presentarse", tipo, err);
@@ -122,7 +127,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
       if (cerrado || parado) return; const a = ahora();
       if (!peer || peer.destroyed) { if (a - tPeer > 2500) arrancaPeer(); return; }
       if (peer.disconnected) { if (a - tRec > 3000) { tRec = a; try { peer.reconnect(); } catch (err) { /* se reintenta */ } } }      // se cayó el servicio de presentación: lo ya enlazado sigue
-      if (papel === "mando" && !fuera && !con && peer.open && a - tCon > (pend ? 9000 : 3000)) { if (!enlazado) di("Buscando la pantalla…", false, "buscando"); conecta(); }
+      if (papel === "mando" && !fuera && !con && peer.open && a - tCon > (pend ? 9000 : 3000)) { if (pend) noPasa(); else if (!enlazado && !sinPaso) di("Buscando la pantalla…", false, "buscando"); conecta(); }
     };
     const tVig = setInterval(vigila, 1000);
     const tLat2 = setInterval(() => {                                // latidos: el rápido sirve además para saber que ese canal está abierto en los dos lados
@@ -133,7 +138,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
     const alVolver = () => { if (document.visibilityState === "visible") { tCon = Math.min(tCon, ahora() - 5000); vigila(); } };     // al desbloquear el móvil se reintenta en el acto
     document.addEventListener("visibilitychange", alVolver);
     cierraVia = () => { clearInterval(tVig); clearInterval(tLat2); document.removeEventListener("visibilitychange", alVolver); cierraCon(con); cierraCon(pend); con = pend = null; try { if (peer) peer.destroy(); } catch (err) { /* nada */ } peer = null; };
-    retoma = () => { if (cerrado) return; fuera = false; parado = false; fallosId = 0; tCon = -1e9; di("Buscando la pantalla…", false, "buscando"); vigila(); };
+    retoma = () => { if (cerrado) return; fuera = false; parado = false; fallosId = 0; sinPaso = 0; tCon = -1e9; di("Buscando la pantalla…", false, "buscando"); vigila(); };
     // Por dónde va la conexión: directa por la misma red, directa por internet, o a través de un repetidor.
     ruta = async () => {
       try {
@@ -144,7 +149,7 @@ export function abreCanal({ sala, papel, via = "peer", recibe, estado }) {
         if (t.includes("relay")) return "por repetidor"; if (t.includes("srflx") || t.includes("prflx")) return "directa, por internet"; return t[0] ? "directa, por la misma red" : "";
       } catch (err) { return ""; }
     };
-    diag = () => ({ via, presentado: !!(peer && peer.open), par: con && con.peerConnection ? con.peerConnection.connectionState : "", rapido: rapidoVivo, id: peer ? peer.id : "" });
+    diag = () => ({ via, sinPaso, presentado: !!(peer && peer.open), par: con && con.peerConnection ? con.peerConnection.connectionState : "", rapido: rapidoVivo, id: peer ? peer.id : "" });
     di(papel === "visor" ? "Preparando el enlace…" : "Buscando la pantalla…", false, papel === "visor" ? "cargando" : "buscando");
     arrancaPeer();
   }

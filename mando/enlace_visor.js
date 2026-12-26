@@ -31,7 +31,11 @@ import { abreCanal, nuevaSala, limpiaSala, salaBonita, cargaGuion, VERSION } fro
 const WEB_MANDO = "https://incaelumav.github.io/visor3d-bmw-687ff9a0/mando/mando.html";
 const QR_URL = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
 const QR_SRI = "sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k";
-const GUARDA = "visor3d-mando-sala";
+const GUARDA = "visor3d-mando-sala", GUARDA_PROY = "visor3d-proy-sala";
+// Proyección (?proyeccion en la dirección del visor): la pantalla enseña solo el 3D, sin menús, y un QR para que el móvil la maneje. Es para abrirla
+// en la pantalla o el proyector que se tenga delante (otro PC, una tele, una tableta) y llevar la demostración desde el teléfono. El código de esa
+// pantalla se guarda en su navegador: el móvil que ya la manejó vuelve a engancharse solo.
+const PROY = /[?&]proyeccion\b/.test(location.search);
 
 const ESTILO = `
 #mandoBoton .punto { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 7px; vertical-align: middle; background: rgba(154, 167, 177, 0.5); }
@@ -54,6 +58,12 @@ const ESTILO = `
 #mandoVentana .pie { display: flex; gap: 6px; margin-top: 8px; }
 #mandoVentana .pie button { flex: 1; min-height: 28px; padding: 3px 6px; font-size: 12px; border-radius: 8px; }
 body.caminando #mandoVentana { display: none; }
+#mandoVentana .proy { display: flex; gap: 6px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(214, 222, 228, 0.14); } #mandoVentana .proy span { flex: 1; color: var(--tenue, #9aa7b1); font-size: 12px; } #mandoVentana .proy button { min-height: 28px; padding: 3px 8px; font-size: 12px; border-radius: 8px; }
+body.proy #arriba, body.proy #escenarios, body.proy #direccion, body.proy #abajo, body.proy #mando, body.proy #altura, body.proy #volver, body.proy #refPista, body.proy #refPanel, body.proy #refEdit, body.proy #refTira,
+body.proy #refMenu, body.proy #refFicha, body.proy #refCuad, body.proy #refCoche, body.proy #refHud, body.proy #refPads, body.proy #refMan, body.proy #refBola, body.proy #refRuleta, body.proy #refHerr, body.proy #refFila,
+body.proy #fotosBarra, body.proy #mandoBoton, body.proy .refMas { display: none !important; }
+body.proy #mandoVentana { left: auto; right: 18px; top: auto; bottom: 18px; transform: none; width: 270px; } body.proy #mandoVentana canvas { width: 244px; height: 244px; } body.proy #mandoVentana .proy { display: none; }
+body.proy #mandoVentana .cab button { display: none; }
 @media (max-height: 620px) { #mandoVentana { top: 8px; } }
 `;
 
@@ -271,14 +281,20 @@ export function iniciaMando(v, opciones = {}) {
   const el = (tag, props, ...hijos) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...hijos); return e; };
   const boton = el("button", { type: "button", id: "mandoBoton", title: "Manejar el visor desde el móvil" }, "Móvil", el("span", { className: "punto" })); boton.setAttribute("aria-pressed", "false");
   (document.getElementById("vistas") || document.body).append(boton);
-  if (v.MOVIL && Math.min(innerWidth, innerHeight) < 600 && !local) boton.hidden = true;      // viendo el visor en un teléfono no tiene sentido manejarlo desde otro
+  if (PROY) document.body.classList.add("proy");
+  if (v.MOVIL && Math.min(innerWidth, innerHeight) < 600 && !local && !PROY) boton.hidden = true;      // viendo el visor en un teléfono no tiene sentido manejarlo desde otro
   const qr = el("canvas", { width: 10, height: 10 }), pCodigo = el("p", { className: "codigo" }), enlace = el("a", { target: "_blank", rel: "noopener" }), pEstado = el("p", { className: "estado" });
   const bNuevo = el("button", { type: "button", textContent: "Código nuevo", title: "Cambia el código: el móvil que estuviera enlazado deja de mandar" }), bFuera = el("button", { type: "button", textContent: "Desconectar" });
+  const dirProy = () => location.origin + location.pathname + "?proyeccion";
+  const bProy = el("button", { type: "button", textContent: "Copiar enlace", title: "Ábrelo en la pantalla o el proyector: sale solo el visor, con un QR para manejarlo desde el móvil" });
+  bProy.addEventListener("click", async () => { const u = dirProy(); try { await navigator.clipboard.writeText(u); bProy.textContent = "Copiado"; } catch (err) { prompt("Enlace de proyección:", u); } setTimeout(() => { bProy.textContent = "Copiar enlace"; }, 1800); });
+  const bCompleta = el("button", { type: "button", textContent: "Pantalla completa" });
+  bCompleta.addEventListener("click", () => { const d = document.documentElement; try { if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen).call(d); } catch (err) { /* el navegador no deja */ } });
   const ventana = el("div", { id: "mandoVentana", hidden: true },
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
-    qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
+    qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, PROY ? bCompleta : bFuera), el("div", { className: "proy" }, el("span", { textContent: "Para proyectar en otra pantalla, solo el visor:" }), bProy));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=16";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=17";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {
@@ -288,7 +304,7 @@ export function iniciaMando(v, opciones = {}) {
       qr.hidden = false;
     } catch (err) { qr.hidden = true; console.warn("Mando: no se pudo dibujar el QR", err); }      // sin QR queda la dirección escrita
   }
-  let fase = "", cierraSolo = 0;
+  let fase = "", cierraSolo = 0, vuelveQR = 0;
   function alEstado(texto, si, f) {
     const antes = fase; fase = f; boton.dataset.fase = si ? "enlazado" : f === "error" || f === "ocupada" ? "error" : "esperando";
     pEstado.textContent = si ? "Móvil conectado" : f === "cortado" ? "Sin enlace: esperando al móvil…" : texto; pEstado.classList.toggle("si", si);
@@ -296,11 +312,13 @@ export function iniciaMando(v, opciones = {}) {
     const r = R(), avisa = (t) => { if (r && r.pista && !enDemo()) r.pista(t); };
     if (si && antes !== "enlazado") { avisa("Móvil conectado: ya puedes manejar el visor desde el teléfono."); clearTimeout(cierraSolo); cierraSolo = setTimeout(() => { if (canal && canal.enlazado()) abre(false); }, 1500); }
     if (!si && antes === "enlazado") avisa("Móvil sin enlace. Se volverá a conectar solo.");
+    if (f === "sinpaso" && antes !== "sinpaso") avisa("Un móvil intenta enlazar, pero las redes no dejan conectar directamente. Poned el móvil y esta pantalla en la misma wifi.");
+    if (PROY) { clearTimeout(vuelveQR); if (!si) vuelveQR = setTimeout(() => { if (!canal || !canal.enlazado()) abre(true); }, antes === "enlazado" ? 4000 : 0); }      // proyectando: sin móvil, el QR vuelve a salir
     if (f === "ocupada") setTimeout(() => arranca(nuevaSala()), 0);  // otra pestaña tiene esta sala: se inventa otra
   }
   function para() { if (canal) canal.cierra(); canal = null; fase = ""; delete boton.dataset.fase; boton.title = "Manejar el visor desde el móvil"; }
   function arranca(s) {
-    para(); sala = limpiaSala(s) || nuevaSala(); try { sessionStorage.setItem(GUARDA, sala); } catch (err) { /* sin almacén: la sala dura hasta recargar */ }
+    para(); sala = limpiaSala(s) || nuevaSala(); try { sessionStorage.setItem(GUARDA, sala); if (PROY) localStorage.setItem(GUARDA_PROY, sala); } catch (err) { /* sin almacén: la sala dura hasta recargar */ }
     canal = abreCanal({ sala, papel: "visor", via, estado: alEstado, recibe }); pintaQR();
   }
   function abre(si) { ventana.hidden = !si; boton.setAttribute("aria-pressed", String(si)); if (si && !canal) arranca(nuevaSala()); }
@@ -308,12 +326,17 @@ export function iniciaMando(v, opciones = {}) {
   bNuevo.addEventListener("click", () => arranca(nuevaSala()));
   bFuera.addEventListener("click", () => { para(); sala = ""; try { sessionStorage.removeItem(GUARDA); } catch (err) { /* nada */ } abre(false); });
   // Si esta pestaña ya tenía una sala (se ha recargado el visor, o se ha pasado del coche al flycase), se vuelve a abrir sola: el móvil se reengancha sin leer otro QR.
-  try {
+  if (PROY) {                                                        // proyectando: la sala de esta pantalla (la de siempre, o una nueva la primera vez) se abre sola, con el QR a la vista
+    let s = ""; try { s = limpiaSala(sessionStorage.getItem(GUARDA)) || limpiaSala(localStorage.getItem(GUARDA_PROY)); } catch (err) { /* sin almacén */ }
+    arranca(s.length >= 8 ? s : nuevaSala()); abre(true);
+    const luz = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible") await navigator.wakeLock.request("screen"); } catch (err) { /* el navegador no deja */ } };      // que la pantalla no se duerma a media demostración
+    luz(); document.addEventListener("visibilitychange", luz);
+  } else try {
     const s = limpiaSala(sessionStorage.getItem(GUARDA)), rec = sessionStorage.getItem(GUARDA + ".rec"); sessionStorage.removeItem(GUARDA + ".rec");
     if (s.length >= 8) { arranca(s); setTimeout(() => { if ((!canal || !canal.enlazado()) && !/[?&](demo|promo)\b/.test(location.search)) abre(true); }, 9000); }      // si tras recargar el móvil no vuelve solo, se abre el panel con el QR para enlazarlo otra vez
     if (rec === "sim") { let n = 0; const t = setInterval(() => { const r = R(); if (r && r.simulacion) { clearInterval(t); r.simulacion(true); } else if (++n > 80) clearInterval(t); }, 250); }      // se refrescó desde el mando estando en Simulación: se vuelve a entrar
   } catch (err) { /* sin almacén */ }
 
-  window.__mandoVisor = { abre, arranca, para, sala: () => sala, direccion, canal: () => canal, esf, foto, recibidos: () => recibidos, via, local };
+  window.__mandoVisor = { proy: PROY, dirProy, abre, arranca, para, sala: () => sala, direccion, canal: () => canal, esf, foto, recibidos: () => recibidos, via, local };
   return window.__mandoVisor;
 }

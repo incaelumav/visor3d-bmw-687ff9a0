@@ -77,6 +77,11 @@ pintaPantalla();
 // Servicio mínimo para poder instalarla (sw.js): pide siempre a la red y solo tira de lo guardado si no hay conexión, así no se queda pegada una versión vieja.
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Mando: sin servicio de aplicación", err));
 
+// Si algo del mando falla, se dice en pantalla (en un móvil no hay consola donde mirarlo): así se puede contar qué pone.
+{ let caja = null, n = 0; const di = (tx) => { if (++n > 3) return; if (!caja) { caja = document.createElement("div"); caja.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:99;padding:8px 10px;border-radius:10px;background:rgba(120,20,20,.94);color:#fff;font:12px/1.35 system-ui,sans-serif;white-space:pre-wrap"; caja.addEventListener("click", () => { caja.remove(); caja = null; }); document.body.appendChild(caja); } caja.textContent = (caja.textContent ? caja.textContent + "\n" : "Fallo del mando (toca para quitarlo):\n") + tx; };
+  window.addEventListener("error", (e) => di(String(e.message || e.error || "error") + (e.lineno ? " · línea " + e.lineno + ":" + e.colno : "")));
+  window.addEventListener("unhandledrejection", (e) => di(String((e.reason && e.reason.message) || e.reason || "promesa rechazada"))); }
+
 if (sala.length < 8) pideCodigo(); else inicia();
 
 // Sin código en la dirección (la aplicación abierta desde su icono, o la página abierta a mano): se escribe o se pega, o se vuelve a la última pantalla.
@@ -137,7 +142,7 @@ function inicia() {
   function pintaEstado() {
     elEstado.textContent = enlazado ? "Enlazado" + (ida ? " · " + ida.toFixed(ida < 10 ? 1 : 0).replace(".", ",") + " ms" : "") : fase === "fuera" ? "Sin mando" : "Sin enlace"; elEstado.classList.toggle("si", enlazado);
     $("aviso").hidden = enlazado; $("avisoTexto").textContent = textoEstado; $("bRetoma").hidden = fase !== "fuera";
-    $("avisoMas").textContent = fase === "nohay" ? "Comprueba que el visor sigue abierto en el ordenador y que el código es " + salaBonita(sala) + "." : fase === "fuera" ? "" : fase === "error" ? "Hace falta internet en el móvil y en el ordenador para enlazarlos." : "Código " + salaBonita(sala);
+    $("avisoMas").textContent = fase === "sinpaso" ? "Las redes del móvil y de la pantalla no dejan conectar directamente (suele pasar con el móvil en datos). Pon los dos en la misma wifi, o conecta la pantalla a la wifi compartida del móvil. Sigo intentándolo." : fase === "nohay" ? "Comprueba que el visor sigue abierto en el ordenador y que el código es " + salaBonita(sala) + "." : fase === "fuera" ? "" : fase === "error" ? "Hace falta internet en el móvil y en el ordenador para enlazarlos." : "Código " + salaBonita(sala);
   }
   $("bRetoma").addEventListener("click", () => canal.retoma());
   const otroCodigo = () => { location.href = location.pathname + (via === "bc" ? "?via=bc" : ""); };      // vuelve a la pantalla de escribir el código
