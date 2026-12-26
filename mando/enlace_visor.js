@@ -101,10 +101,14 @@ export function iniciaMando(v, opciones = {}) {
   }
   const cosas = () => { const r = R(); return r && Array.isArray(r.cosas) ? r.cosas : []; };
   const cosa = (k) => cosas().find((c) => c.n === k);
+  // Lo que se puede cambiar de tamaño desde el mando: lo construido y lo hecho a medida (largo, fondo, alto y, si va en alto, a cuánto del suelo).
+  const A_MEDIDA = ["pared", "bordillo", "columna", "rampa", "suelo_pieza", "plaza", "plaza_paso", "plaza_grande", "plaza_linea"];
+  const tallaDe = (c) => { const o = c.opt || {}; if (!(c.def.aMedida || A_MEDIDA.includes(c.def.id)) || typeof o.ancho !== "number" || typeof o.fondo !== "number") return null;
+    return { a: r3(o.ancho), f: r3(o.fondo), h: typeof o.alto === "number" && c.def.forma !== "plaza" ? r3(o.alto) : null, y: c.def.aMedida ? r3(c.y || 0) : null }; };
   const ficha = (c) => ({ k: c.n, id: c.def.id, nom: c.def.nombre, x: r3(c.x), z: r3(c.z), g: r3(c.giro),
     caja: [r3(c.caja.min.x), r3(c.caja.min.z), r3(c.caja.max.x), r3(c.caja.max.z)],
     forma: c.def.esCoche || c.def.vehiculo ? "coche" : c.def.forma === "persona" ? "redonda" : c.def.suelo ? "suelo" : "caja",
-    color: (c.gid ? c.gcolor : c.marca) || null, gid: c.gid || 0, gnom: c.gid ? c.gnom || "" : "", oc: c.oculta ? 1 : 0, fija: c.fija ? 1 : 0, esc: c.deEscena ? 1 : 0 });
+    color: (c.gid ? c.gcolor : c.marca) || null, gid: c.gid || 0, gnom: c.gid ? c.gnom || "" : "", oc: c.oculta ? 1 : 0, fija: c.fija ? 1 : 0, esc: c.deEscena ? 1 : 0, tam: tallaDe(c) });
   let manTipo = "", aparTipo = "";
   function foto() {
     const r = R(), l = cosas(), mov = puedeMover(), em = (r && r.estadoMan && r.estadoMan()) || { hay: 0 }, hay = !!em.hay, viva = !!em.viva;
@@ -218,6 +222,12 @@ export function iniciaMando(v, opciones = {}) {
       (function tanda() { if (turno !== turnoMinis || !canal || !canal.enlazado()) return; const l = []; for (; i < ids.length && l.length < 6; i++) { const u = r.miniaturaDe(ids[i]); if (u && u.length < 60000) l.push([ids[i], u]); } if (l.length) canal.manda({ t: "minis", l }); if (i < ids.length) setTimeout(tanda, 90); })();
       return;
     }
+    if (m.t === "talla") {                                           // cambiar el tamaño de una pieza desde el mando
+      const c = cosa(m.k); if (!c || c.fija || !tallaDe(c) || !puedeMover()) return; const o = c.opt, T = tallaDe(c), num = (x, a, b) => typeof x === "number" && isFinite(x) ? entre(x, a, b) : null;
+      const a = num(m.a, 0.05, 30), f2 = num(m.f, 0.01, 30), h = num(m.h, 0.01, 12), y = num(m.y, 0, 12);
+      if (a != null) o.ancho = a; if (f2 != null) o.fondo = f2; if (h != null && T.h != null) o.alto = h; if (y != null && T.y != null) c.y = y;
+      r.construye(c); r.situa(c); mandaEstado(); return;
+    }
     if (m.t === "boton") { if (typeof m.k === "string" && m.k.length < 60) pulsaBot(m.k); setTimeout(mandaEstado, 60); setTimeout(mandaEstado, 700); return; }
     if (m.t === "conduce") { if (puedeMover() && r.conduce) r.conduce(!!m.si); padT = 0; mandaEstado(); return; }      // conducir el coche desde el mando
     if (m.t === "pad") { const d = r.conduciendo && r.conduciendo(); if (d && d.pad) { d.pad.gas = m.gas ? 1 : 0; d.pad.atras = m.atras ? 1 : 0; d.pad.izq = m.izq ? 1 : 0; d.pad.der = m.der ? 1 : 0; padT = performance.now(); } return; }
@@ -258,7 +268,7 @@ export function iniciaMando(v, opciones = {}) {
     el("div", { className: "cab" }, el("h2", { textContent: "Manejar desde el móvil" }), el("button", { type: "button", textContent: "✕", ariaLabel: "Cerrar", onclick: () => abre(false) })),
     qr, el("p", { textContent: "Lee este código con la cámara del móvil." }), pCodigo, el("p", {}, enlace), pEstado, el("div", { className: "pie" }, bNuevo, bFuera));
   document.body.appendChild(ventana);
-  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=10";      // el número obliga al móvil a coger la página nueva y no una guardada
+  const direccion = () => (local ? new URL("mando.html", import.meta.url).href : WEB_MANDO) + "?sala=" + sala + (via === "bc" ? "&via=bc" : "") + "&v=11";      // el número obliga al móvil a coger la página nueva y no una guardada
   async function pintaQR() {
     const url = direccion(); pCodigo.textContent = salaBonita(sala); enlace.href = url; enlace.textContent = url.replace(/^https?:\/\//, "");
     try {

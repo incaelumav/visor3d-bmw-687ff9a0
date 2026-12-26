@@ -152,7 +152,7 @@ function inicia() {
 
   function recibe(m) {
     if (m.t === "pong") { const t0 = ecos.get(m.n); if (t0) { ida = performance.now() - t0; ecos.delete(m.n); pintaEstado(); } return; }
-    if (m.t === "cat") { cat = Array.isArray(m.l) ? m.l : []; versionVisor = m.v; if (hojaViva === "anade") abreAnade(); if (fan && !fan.gesto) cierraFan(); canal.manda({ t: "minis" }); return; }
+    if (m.t === "cat") { cat = Array.isArray(m.l) ? m.l : []; versionVisor = m.v; if (hojaViva === "anade") abreAnade(); if (fan && !fan.gesto) cierraFan(); minisPedidas = minis.size > 0; return; }
     if (m.t === "minis") { if (Array.isArray(m.l)) for (const q of m.l) if (Array.isArray(q) && typeof q[1] === "string" && q[1].startsWith("data:image/png;base64,")) { minis.set(q[0], q[1]); for (const im of cuerpo.querySelectorAll("img[data-id]")) if (im.dataset.id === q[0]) { im.src = q[1]; im.hidden = false; if (im.previousElementSibling) im.previousElementSibling.hidden = true; } } return; }
     if (m.t === "cam") { if (!arB && performance.now() > miaCam) { cam.az = m.az; cam.pol = m.pol; cam.r = m.r; ponZoom(); pinta(); } return; }
     if (m.t === "pose") { if (performance.now() > miaPose) { S.pose = { x: m.x, z: m.z, g: m.g }; pinta(); } return; }
@@ -404,7 +404,7 @@ function inicia() {
   // ---------- Botones de lo elegido (salen sobre el plano grande) ----------
   function botones() {
     const c = porK(elegida), obj = elegida === OBJ, hay = enlazado && !S.demo && (obj ? puedeCoche() : !!c), gira = hay && (obj || !c.fija);
-    $("barraSel").hidden = !hay; $("bIzq").disabled = $("bDer").disabled = !gira; $("bCopia").hidden = $("bOjo").hidden = $("bCandado").hidden = obj;
+    $("barraSel").hidden = !hay; $("bIzq").disabled = $("bDer").disabled = !gira; $("bCopia").hidden = $("bOjo").hidden = $("bCandado").hidden = obj; $("bTalla").hidden = obj || !(c && c.tam) || !!(c && c.fija);
     if (c) { const l = grupoDe(c), oc = l.every((o) => o.oc), fj = l.every((o) => o.fija); $("bOjo").innerHTML = icoDe(oc ? "ojoNo" : "vista"); $("bOjo").setAttribute("aria-pressed", String(oc)); $("bCandado").innerHTML = icoDe(fj ? "candado" : "candadoAbierto"); $("bCandado").setAttribute("aria-pressed", String(fj)); }
     const q = $("bQuita"); q.innerHTML = icoDe(obj ? "sitio" : "borrar"); q.title = obj ? "Coche a su sitio" : "Quitar"; q.setAttribute("aria-label", q.title); q.disabled = obj ? !(movido() || S.man.hay) || !!S.man.viva : !c;
     const m = S.man || {}, hm = enlazado && !S.demo && !!m.hay; $("barraMan").hidden = !hm;      // la barra de la maniobra: mientras haya una puesta (de muestra, calculada o guardada)
@@ -420,6 +420,7 @@ function inicia() {
   $("bIzq").addEventListener("click", () => giraElegida(Math.PI / 12)); $("bDer").addEventListener("click", () => giraElegida(-Math.PI / 12));
   $("bQuita").addEventListener("click", quitaElegida); $("bCopia").addEventListener("click", () => { if (elegida > 0) canal.manda({ t: "copia", k: elegida }); });
   const cambiaElegida = (campo, orden) => { const c = porK(elegida); if (!c) return; const l = grupoDe(c), si = !l.every((o) => o[campo]); for (const o of l) o[campo] = si ? 1 : 0; canal.manda({ t: orden, k: elegida, si: si ? 1 : 0 }); botones(); pinta(); };      // ver/ocultar y bloquear/soltar: a lo elegido o a su grupo entero
+  $("bTalla").addEventListener("click", () => abreTalla());
   $("bOjo").addEventListener("click", () => cambiaElegida("oc", "oculta")); $("bCandado").addEventListener("click", () => cambiaElegida("fija", "fija"));
   for (const [id, op] of [["mInicio", "inicio"], ["mRetro", "retro"], ["mPausa", "pausa"], ["mAvanza", "avanza"], ["mBucle", "bucle"]]) $(id).addEventListener("click", () => canal.manda({ t: "man", op }));
   $("mQuita").addEventListener("click", () => canal.manda({ t: "maniobra", tipo: "" }));
@@ -435,9 +436,10 @@ function inicia() {
   const CATS = { personas: "Personas", ninos: "Niños", perros: "Perros", maletas: "Maletas", bebe: "Bebé", calle: "Calle", varios: "Cosas", medida: "A medida", coches: "Coches", vehiculos: "Vehículos" };
   // Añadir: una pestaña por familia (las mismas que el botón "+") y dentro una casilla por cosa, con su figura. Se cambia de pestaña tocándola o pasando el dedo de lado.
   const minis = new Map(), imgDe = (d) => d.mini ? "../flycase/coches/mini/" + d.mini + ".png" : minis.get(d.id) || "";
-  let pestana = "", pasaPestana = null;
+  let pestana = "", pasaPestana = null, minisPedidas = false;
+  const pideMinis = () => { if (!minisPedidas && enlazado && cat.length) { minisPedidas = true; canal.manda({ t: "minis" }); } };      // las figuras se piden la primera vez que se va a añadir algo: así el mando arranca antes
   function abreAnade(aCat) {
-    const y = montaHoja("anade", "Añadir"); pasaPestana = null;
+    const y = montaHoja("anade", "Añadir"); pasaPestana = null; pideMinis();
     if (!cat.length) { cuerpo.append(el("p", { textContent: enlazado ? "El visor todavía está cargando las figuras. Espera un momento." : "Todavía no hay enlace con la pantalla." })); return; }
     const por = new Map(); for (const d of cat) { const k = OBRA[d.id] ? "construir" : JUNTA[d.cat] || d.cat; if (!por.has(k)) por.set(k, []); por.get(k).push(d); }
     const tabs = CATS_FAN.filter(([k]) => por.has(k)); for (const k of por.keys()) if (!tabs.some((q) => q[0] === k)) tabs.push([k, CATS[k] || k, "lista"]);
@@ -482,6 +484,15 @@ function inicia() {
   }
 
   // Datos del enlace (al tocar la pastilla de arriba).
+  // Tamaño de lo elegido (pared, bulto, techo, plaza…): una barra por medida. Lo que se mueve en el mando se ve al momento en la pantalla grande.
+  function abreTalla() {
+    const c = porK(elegida); if (!c || !c.tam) return; montaHoja("talla", "Tamaño · " + (c.nom || "")); const T = Object.assign({}, c.tam), muro = c.id === "pared" || c.id === "bordillo";
+    let tEnvio = 0; const manda = () => { clearTimeout(tEnvio); tEnvio = setTimeout(() => canal.manda({ t: "talla", k: c.k, a: T.a, f: T.f, h: T.h == null ? undefined : T.h, y: T.y == null ? undefined : T.y }), 70); };
+    const texto = (v) => v >= 1 ? v.toFixed(2).replace(".", ",") + " m" : Math.round(v * 100) + " cm";
+    const barra = (campo, nombre, min, max, paso) => { if (T[campo] == null) return; const r = el("input", { type: "range", min, max: Math.max(max, Math.ceil(T[campo] * 2)), step: paso, value: T[campo] }), o = el("output", { textContent: texto(T[campo]) });
+      r.addEventListener("input", () => { T[campo] = +r.value; o.textContent = texto(T[campo]); manda(); }); cuerpo.append(el("div", { className: "talla" }, el("span", { textContent: nombre }), r, o)); };
+    barra("a", muro ? "Largo" : "Ancho", 0.1, 10, 0.05); barra("f", muro ? "Grosor" : "Fondo", muro ? 0.05 : 0.1, muro ? 1 : 10, muro ? 0.01 : 0.05); barra("h", "Alto", 0.02, 4, 0.01); barra("y", "Del suelo", 0, 5, 0.05);
+  }
   // Puntos de interés del visor: una lista para saltar a cada uno (y volver a verlo entero). Se queda abierta para ir de uno a otro.
   function abrePuntos() {
     const y = montaHoja("puntos", "Puntos de interés"), bot = S.bot || [], fila = el("div", { className: "fila" });
@@ -652,6 +663,7 @@ function inicia() {
   for (const [id, lista] of [["bMas", () => itemsMas()], ["bMenu", () => itemsMenu()]]) { const b = $(id);
     b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!enlazado) return; if (fan && !fan.gesto && fan.boton === b) { cierraFan(); return; }      // con la bandeja abierta, tocar su botón la cierra
       try { b.setPointerCapture(e.pointerId); } catch (err) { /* puntero de prueba */ }
+      if (id === "bMas") pideMinis();
       fan = { boton: b, izq: id === "bMenu", lista, ruta: [], items: lista(), pila: [], id: e.pointerId, x0: e.clientX, y0: e.clientY, gesto: true, sobre: -1, mov: 0, ult: e }; pintaFan(); }); }
   window.addEventListener("pointermove", (e) => {
     if (!fan || !fan.gesto || e.pointerId !== fan.id) return; fan.ult = e; fan.mov = Math.max(fan.mov, Math.hypot(e.clientX - fan.x0, e.clientY - fan.y0));
@@ -715,7 +727,7 @@ function inicia() {
   // se repinta mientras dura, para que el dibujo no se quede estirado con las medidas de antes.
   let tTam = 0; const alCambiarTam = () => { const t0 = performance.now(); clearTimeout(tTam); (function sigue() { pinta(); if (performance.now() - t0 < 400) tTam = setTimeout(sigue, 40); })(); };
   window.addEventListener("resize", alCambiarTam); for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, () => { ponBola(); alCambiarTam(); });
-  for (const [id, i] of [["bIzq", "giraIzq"], ["bDer", "girar"], ["bCopia", "duplicar"], ["mInicio", "inicio"], ["mRetro", "retro"], ["mAvanza", "avanza"], ["mBucle", "bucle"], ["mQuita", "quitar"], ["cReb", "retro"], ["cGuarda", "guardar"], ["cSale", "quitar"]]) $(id).innerHTML = icoDe(i);
+  for (const [id, i] of [["bIzq", "giraIzq"], ["bDer", "girar"], ["bCopia", "duplicar"], ["mInicio", "inicio"], ["mRetro", "retro"], ["mAvanza", "avanza"], ["mBucle", "bucle"], ["mQuita", "quitar"], ["cReb", "retro"], ["cGuarda", "guardar"], ["cSale", "quitar"], ["bTalla", "medidas"]]) $(id).innerHTML = icoDe(i);
   ponZoom(); botones(); pintaEstado(); pinta();
   canal = abreCanal({ sala, papel: "mando", via, recibe, estado: alEstado });
   window.__mando = { fan: () => fan, itemsMas, itemsMenu, planoGrande, S, cam, canal, sala, pintaAhora: () => { pedido = false; pintaPlano(); pintaBola(); }, ida: () => ida, elegida: () => elegida, cat: () => cat, geo: () => ({ esc, cx, cz, dpr, W: lz.width, H: lz.height, aMano }), tirador };
