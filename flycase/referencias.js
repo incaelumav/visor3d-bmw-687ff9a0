@@ -701,6 +701,18 @@ export async function iniciaReferencias(v) {
   }
   const grados360 = (g) => ((Math.round(g * 180 / Math.PI) % 360) + 360) % 360;
   const guardaGiroGrupo = () => { if (mismoGrupo()) for (const o of cosas) if (o.gid === sel[0].gid) o.ggiro = giroSel; };
+  // Imán de giro por cuartos (0, 90, 180 y 270 grados): al pasar por un cuarto, lo que se gira se queda enganchado en él; si se sigue moviendo se suelta
+  // y ese cuarto ya no vuelve a enganchar en este gesto (así se afina el ángulo que se quiera cerca de él). Los otros cuartos enganchan igual, una vez cada uno.
+  // Al soltar y volver a coger, los cuatro vuelven a estar armados. a: el gesto; d: lo que pide el dedo; ahora: el giro que tiene lo que se gira. Devuelve cuánto girar.
+  function imanCuartos(a, d, ahora, libreDeIman) {
+    const Q = Math.PI / 2, m4 = (q) => ((q % 4) + 4) % 4;
+    if (a.libre == null) { a.libre = ahora; a.usados = new Set(); const q = Math.round(ahora / Q); a.pegado = Math.abs(ahora - q * Q) < 0.01 ? q : null; }
+    a.libre += d; if (libreDeIman) { a.pegado = null; return a.libre - ahora; }
+    let meta = a.libre; const q = Math.round(a.libre / Q);
+    if (a.pegado != null) { if (Math.abs(a.libre - a.pegado * Q) > 0.16) { a.usados.add(m4(a.pegado)); a.pegado = null; } else meta = a.pegado * Q; }
+    else if (Math.abs(a.libre - q * Q) < 0.1 && !a.usados.has(m4(q))) { a.pegado = q; meta = q * Q; }
+    return meta - ahora;
+  }
   function giraSel(d) {                                            // gira lo elegido
     if (sel.length < 2) { giraUna(sel[0] || elegida, d); return; }
     sincGiro(); if (pivoteSel === "cada") { for (const o of sel) giraUna(o, d); giroSel += d; guardaGiroGrupo(); return; }
@@ -1257,7 +1269,7 @@ export async function iniciaReferencias(v) {
   lienzoPlano.addEventListener("pointermove", (e) => { if (!arrPlano) return;
     if (arrPlano.pan) { const p = arrPlano.pan, r = lienzoPlano.getBoundingClientRect(), k = lienzoPlano.width / r.width / planoEsc, dx = (e.clientX - p.x) * k, dz = (e.clientY - p.y) * k; planoC = [p.c[0] - dx, p.c[1] - dz]; planoDes = [p.d[0] - dx, p.d[1] - dz]; pintaPlano(); return; }
     const [x, z] = aPlano(e); if (arrPlano.traza) { arrPlano.fin = encaja(x, z, dibuja && !dibuja[2] ? arrPlano.traza : null); pintaTrazo(); return; } if (arrPlano.extremo) { const { o, fijo } = arrPlano.extremo, p = encaja(x, z, fijo, [o]), L = Math.hypot(p[0] - fijo[0], p[1] - fijo[1]); if (L >= 0.2) { o.opt.ancho = L; o.x = (p[0] + fijo[0]) / 2; o.z = (p[1] + fijo[1]) / 2; o.giro = Math.atan2(-(p[1] - fijo[1]), p[0] - fijo[0]); construye(o); situa(o); etiquetaDe(o); } return; }
-    if (arrPlano.giraCoche) { if (Math.hypot(x - pose.x, z - pose.z) > 0.05) colocaCoche(pose.x, pose.z, Math.round(Math.atan2(-(z - pose.z), x - pose.x) * 180 / Math.PI), true); return; }
+    if (arrPlano.giraCoche) { if (Math.hypot(x - pose.x, z - pose.z) > 0.05) { const G = arrPlano; let d = Math.atan2(-(z - pose.z), x - pose.x) - (G.libre == null ? pose.g : G.libre); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; colocaCoche(pose.x, pose.z, Math.round((pose.g + imanCuartos(G, d, pose.g, e.altKey)) * 180 / Math.PI), true); } return; }
     if (arrPlano.coche) { colocaCoche(arrPlano.coche[0] + x - arrPlano.x0, arrPlano.coche[1] + z - arrPlano.z0, pose.g * 180 / Math.PI); return; } for (const [o, x0, z0] of arrPlano.ini) { o.x = x0 + x - arrPlano.x0; o.z = z0 + z - arrPlano.z0; if (arrPlano.ini.length === 1) acopla(o); situa(o); } });
   lienzoPlano.addEventListener("wheel", (e) => { e.preventDefault(); planoZoom = Math.max(0.08, Math.min(4, planoZoom * (e.deltaY > 0 ? 1 / 1.2 : 1.2))); pintaPlano(); }, { passive: false });      // la rueda sobre el plano lo acerca y lo aleja
   function viajaA(x, z) {                                           // la vista se va a ese punto del suelo sin cambiar de ángulo ni de distancia
@@ -1401,7 +1413,7 @@ export async function iniciaReferencias(v) {
       const c = arr.c, cg = Math.cos(c.giro), sg = Math.sin(c.giro), lx = (p.x - c.x) * cg - (p.z - c.z) * sg, lz = (p.x - c.x) * sg + (p.z - c.z) * cg;
       c.opt[arr.tira === 0 ? "ancho" : "fondo"] = Math.max(0.02, Math.min(30, Math.round(2 * Math.abs(arr.tira === 0 ? lx : lz) * 100) / 100)); arr.movido = true; construye(c); situa(c); etiquetaDe(c); return;
     }
-    if (arr.gira) { if (Math.hypot(p.x - arr.cx, p.z - arr.cz) > 0.02) { const ang = Math.atan2(-(p.z - arr.cz), p.x - arr.cx); let d = ang - arr.ang; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; arr.ang = ang; arr.movido = true; if (arr.coche) colocaCoche(pose.x, pose.z, (pose.g + d) * 180 / Math.PI, true); else giraSel(d); } return; }
+    if (arr.gira) { if (Math.hypot(p.x - arr.cx, p.z - arr.cz) > 0.02) { const ang = Math.atan2(-(p.z - arr.cz), p.x - arr.cx); let d = ang - arr.ang; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; arr.ang = ang; arr.movido = true; d = imanCuartos(arr, d, arr.coche ? pose.g : sel.length > 1 ? giroSel : (sel[0] || elegida || { giro: 0 }).giro, e.altKey); if (Math.abs(d) < 1e-9) return; if (arr.coche) colocaCoche(pose.x, pose.z, (pose.g + d) * 180 / Math.PI, true); else giraSel(d); } return; }
     if (arr.coche) { arr.movido = true; colocaCoche(arr.x0 + p.x - arr.px, arr.z0 + p.z - arr.pz, pose.g * 180 / Math.PI, true); return; }
     const lim = Math.max(OBJ.largo, 6) * 4, dx = p.x - arr.px, dz = p.z - arr.pz; arr.movido = true;
     for (const [o, x0, z0] of arr.ini) { o.enMaletero = false; o.x = Math.max(-lim, Math.min(lim, x0 + dx)); o.z = Math.max(-lim, Math.min(lim, z0 + dz)); if (arr.ini.length === 1) acopla(o); situa(o); }
